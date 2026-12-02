@@ -87,7 +87,7 @@ export function validStyle(k, v) {
   if (Array.isArray(r) && typeof r[0] === "number") return typeof v === "number" && v >= r[0] && v <= r[1];
   return r.includes(v);
 }
-export function safeHref(u) { return typeof u === "string" && (/^(\/|\.\/|\.\.\/|#)/.test(u) || /^https:\/\//.test(u)) && !/^\s*javascript:/i.test(u) ? u : "#"; }
+export function safeHref(u) { return typeof u === "string" && !/^\/[\/\\]/.test(u) && (/^(\/|\.\/|\.\.\/|#)/.test(u) || /^https:\/\//.test(u)) ? u : "#"; }   // no protocol-relative //host
 function applyStyle(el, st = {}, typeSt = {}) {
   const s = { ...typeSt, ...st };
   for (const [k, v] of Object.entries(s)) {

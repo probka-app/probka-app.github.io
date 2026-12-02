@@ -14,7 +14,7 @@ export function attach({ page, spec, global, source, root }) {
   S = { page, root, source, spec: clone(spec), global: clone(global || { tokens: {}, typeStyles: {} }), base: null, sel: null, on: false,
     hist: [], fut: [], scope: "el", rec: null, saveT: 0, status: "", others: null, pending: null };
   S.base = mergeGlobal(clone(spec), global);
-  ownerKV.get("uvt.page." + page).then(r => { S.rec = r || { versions: [], approved: null, draft: null }; }).catch(() => { S.rec = { versions: [], approved: null, draft: null }; });
+  loadRec().catch(() => setStatus("⚠️ " + L("Version history not loaded yet; saving will retry.", "Історію версій ще не завантажено; збереження спробує ще раз.")));
   const fab = h("button", { class: "ed-fab", onclick: () => toggle() }, "✏️ " + L("Edit", "Редагувати"));
   S.fab = fab; S.bar = h("div", { class: "ed-bar hidden", role: "dialog", "aria-label": "editor" });
   document.body.append(fab, S.bar);
@@ -23,6 +23,12 @@ export function attach({ page, spec, global, source, root }) {
   window.YS_EDITOR = S;                                            // for tests and debugging
 }
 
+// the owner's version record must be read successfully before anything is written back (never overwrite history with an empty record)
+async function loadRec() {
+  if (S.rec) return S.rec;
+  const r = await ownerKV.get("uvt.page." + S.page);                 // throws on network/permission errors
+  S.rec = r || { versions: [], approved: null, draft: null }; return S.rec;
+}
 function toggle(on = !S.on) {
   S.on = on; document.body.classList.toggle("ed-on", on); S.bar.classList.toggle("hidden", !on);
   S.fab.textContent = on ? "✓ " + L("Done", "Готово") : "✏️ " + L("Edit", "Редагувати");
@@ -61,7 +67,7 @@ function scheduleSave(g) {
 }
 async function saveNow() {
   try {
-    const rec = S.rec || { versions: [], approved: null }; rec.draft = S.spec; rec.draftAt = new Date().toISOString(); S.rec = rec;
+    const rec = await loadRec(); rec.draft = S.spec; rec.draftAt = new Date().toISOString(); S.rec = rec;
     await ownerKV.set("uvt.page." + S.page, rec);
     if (globalDirty) { await ownerKV.set("uvt.global", S.global); globalDirty = false; }
     S.source = "draft"; setStatus(L("Draft saved ", "Чернетку збережено ") + new Date().toLocaleTimeString().slice(0, 5));
@@ -219,9 +225,10 @@ function preview(specs, width) {
 // ---------- versions
 async function approve() {
   const note = prompt(L("Version note (optional)", "Примітка до версії (необов'язково)"), S.lastLabel || "") ?? null; if (note === null) return;
-  const rec = S.rec || { versions: [] }; const vs = rec.versions || [];
+  let rec; try { rec = await loadRec(); } catch (e) { setStatus("❌ " + L("Version history could not be read; nothing was changed: ", "Не вдалося прочитати історію версій; нічого не змінено: ") + e.message); return; }
+  const vs = rec.versions || [];
   const prev = vs.find(v => v.v === rec.approved); const v = (vs.reduce((m, x) => Math.max(m, x.v), 0)) + 1;
-  vs.push({ v, spec: S.spec, at: new Date().toISOString(), note, base: prev ? await specHash(prev.spec) : "public", hash: await specHash(S.spec) });
+  vs.push({ v, spec: S.spec, global: S.global, at: new Date().toISOString(), note, base: prev ? await specHash(prev.spec) : "public", hash: await specHash(S.spec) });
   rec.versions = vs.slice(-30); rec.approved = v; rec.draft = null; S.rec = rec;
   try { await ownerKV.set("uvt.page." + S.page, rec); if (globalDirty) { await ownerKV.set("uvt.global", S.global); globalDirty = false; }
     S.base = display(); S.source = "approved"; setStatus(L(`Approved v${v} (private). Public release goes through a release check.`, `Затверджено v${v} (приватно). Публічний випуск — через релізну перевірку.`)); }

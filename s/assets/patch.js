@@ -92,7 +92,7 @@ const DEF_SIZE = { hero: 48, heading: 24, text: 16, button: 16, card: 16, footer
 
 export function parseCommand(text, sel, spec) {
   const s = " " + text.toLowerCase() + " ", ops = [], said = [];
-  const quoted = text.match(/[«"“']([^»"”']{1,300})[»"”']/);
+  const quoted = text.match(/[«"“]([^»"”]{1,300})[»"”]/);
   const allPages = /всіх сторінк|усіх сторінк|all pages|everywhere|скрізь|всюди/.test(s);
   let allType = null;
   const m = s.match(/(всі|усі|кожн\S*|all|every)\s+(\S+)/);

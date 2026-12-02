@@ -69,7 +69,7 @@ async function versionsTab(box) {
       h("p", { class: "note" }, rec ? L(`Approved: v${rec.approved ?? "—"} · versions: ${vs.length} · draft: ${rec.draft ? "yes" : "no"}`, `Затверджено: v${rec.approved ?? "—"} · версій: ${vs.length} · чернетка: ${rec.draft ? "так" : "ні"}`)
         : L("Public version only (no private versions yet).", "Лише публічна версія (приватних ще немає).")),
       vs.length ? h("table", { class: "table" }, vs.slice().reverse().map(v => h("tr", {}, h("td", {}, "v" + v.v + (v.v === rec.approved ? " ✓" : "")), h("td", {}, when(v.at)), h("td", {}, v.note || ""),
-        h("td", {}, v.v !== rec.approved ? h("button", { class: "btn", onclick: () => set({ approved: v.v, draft: null }) }, L("Roll back to this", "Повернути цю")) : null,
+        h("td", {}, v.v !== rec.approved ? h("button", { class: "btn", onclick: async () => { if (v.global) await ownerKV.set("uvt.global", v.global); set({ approved: v.v, draft: null }); } }, L("Roll back to this", "Повернути цю")) : null,
           h("button", { class: "btn", onclick: () => download(new Blob([JSON.stringify(v.spec, null, 1)], { type: "application/json" }), `${p}.json`) }, L("Export", "Експорт")))))) : null,
       h("div", { class: "c-row", style: "margin-top:6px" }, h("a", { class: "btn", style: "display:inline-flex;align-items:center", href: BASE + pagePath(p) }, L("Open page", "Відкрити сторінку")),
         rec?.draft ? h("button", { class: "btn", onclick: () => set({ draft: null }) }, L("Discard draft", "Скасувати чернетку")) : null)));
@@ -88,11 +88,7 @@ function economicsTab(box) {
     h("p", { class: "badge warn", style: "font-size:14px" }, L("MOCK / SANDBOX. Not approved prices. No real payments are created here.", "МАКЕТ / ПІСОЧНИЦЯ. Ціни не затверджені. Реальні платежі тут не створюються.")),
     h("table", { class: "table" }, h("tr", {}, h("th", {}, L("Operation", "Операція")), h("th", {}, L("Where it runs", "Де виконується")), h("th", {}, L("Our cost per run", "Наші витрати за запуск")), h("th", {}, L("Free limit", "Безкоштовний ліміт"))),
       ops.map(([, name]) => h("tr", {}, h("td", {}, name), h("td", {}, L("user's device", "пристрій користувача")), h("td", {}, "$0"), h("td", {}, L("unlimited", "без ліміту"))))),
-    h("h3", {}, L("Finance rules from your requirements (display only)", "Фінансові правила з ваших вимог (лише показ)")),
-    h("ul", {}, [L("Three modes at once: free, pay per operation, personal subscription.", "Три режими одночасно: безкоштовно, оплата за операцію, персональна підписка."),
-      L("One balance in real USD. Minimum top-up $3.", "Єдиний баланс у реальних USD. Мінімальне поповнення $3."),
-      L("Final price and its source shown before paying. No double charge. No automatic switch to paid.", "Остаточна ціна та її джерело перед оплатою. Без подвійного списання. Без автоматичного переходу на платне."),
-      L("Topped-up money is separate from free quotas and does not expire.", "Поповнені гроші окремо від безкоштовних квот і не згорають.")].map(x => h("li", {}, x))),
+    h("p", { class: "note" }, L("Finance rules come from your approved requirements and are not changed here.", "Фінансові правила — з ваших затверджених вимог; тут вони не змінюються.")),
     h("h3", {}, L("Sandbox calculator", "Калькулятор-пісочниця")),
     h("div", { class: "c-row" }, h("label", {}, L("Operations / month ", "Операцій / місяць "), n), h("label", {}, L("Mock price, $ ", "Макетна ціна, $ "), price)), out);
 }
