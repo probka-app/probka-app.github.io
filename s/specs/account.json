@@ -1,0 +1,46 @@
+{
+ "v": 1,
+ "page": "account",
+ "components": [
+  {
+   "id": "h",
+   "type": "heading",
+   "props": {
+    "text": {
+     "en": "Account",
+     "uk": "Кабінет"
+    }
+   },
+   "style": {
+    "fontSize": 30
+   }
+  },
+  {
+   "id": "intro",
+   "type": "text",
+   "props": {
+    "text": {
+     "en": "Sign in with your YuVi account.",
+     "uk": "Увійдіть акаунтом YuVi."
+    }
+   }
+  },
+  {
+   "id": "tool",
+   "type": "tool",
+   "props": {
+    "action": "account"
+   }
+  },
+  {
+   "id": "footer",
+   "type": "footer",
+   "props": {
+    "text": {
+     "en": "YuVi Studio · free tools run on your device, nothing is uploaded · new section in testing",
+     "uk": "YuVi Studio · безкоштовні інструменти працюють на вашому пристрої, нічого не завантажується · новий розділ у тестуванні"
+    }
+   }
+  }
+ ]
+}
