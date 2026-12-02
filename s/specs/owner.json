@@ -1,0 +1,46 @@
+{
+ "v": 1,
+ "page": "owner",
+ "components": [
+  {
+   "id": "h",
+   "type": "heading",
+   "props": {
+    "text": {
+     "en": "Owner cabinet",
+     "uk": "Кабінет власника"
+    }
+   },
+   "style": {
+    "fontSize": 30
+   }
+  },
+  {
+   "id": "intro",
+   "type": "text",
+   "props": {
+    "text": {
+     "en": "Private. Technologies, requests, versions, testing and economics.",
+     "uk": "Приватно. Технології, запити, версії, тестування та економіка."
+    }
+   }
+  },
+  {
+   "id": "tool",
+   "type": "tool",
+   "props": {
+    "action": "owner"
+   }
+  },
+  {
+   "id": "footer",
+   "type": "footer",
+   "props": {
+    "text": {
+     "en": "YuVi Studio · free tools run on your device, nothing is uploaded · new section in testing",
+     "uk": "YuVi Studio · безкоштовні інструменти працюють на вашому пристрої, нічого не завантажується · новий розділ у тестуванні"
+    }
+   }
+  }
+ ]
+}

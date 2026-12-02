@@ -1,0 +1,60 @@
+{
+ "v": 1,
+ "page": "thumbnail",
+ "components": [
+  {
+   "id": "h",
+   "type": "heading",
+   "props": {
+    "text": {
+     "en": "YouTube thumbnail preview and compare",
+     "uk": "Перегляд і порівняння обкладинок YouTube"
+    }
+   },
+   "style": {
+    "fontSize": 30
+   }
+  },
+  {
+   "id": "intro",
+   "type": "text",
+   "props": {
+    "text": {
+     "en": "Compare up to three thumbnails in phone feed, desktop grid and suggested list sizes, with a simple small-size legibility check.",
+     "uk": "Порівняйте до трьох обкладинок у розмірах стрічки телефону, сітки комп'ютера та списку «Далі» з простою перевіркою читабельності."
+    }
+   }
+  },
+  {
+   "id": "tool",
+   "type": "tool",
+   "props": {
+    "action": "thumbnail"
+   }
+  },
+  {
+   "id": "more",
+   "type": "button",
+   "props": {
+    "text": {
+     "en": "Other free tools",
+     "uk": "Інші безкоштовні інструменти"
+    },
+    "href": "/s/tools/"
+   },
+   "style": {
+    "padding": 0
+   }
+  },
+  {
+   "id": "footer",
+   "type": "footer",
+   "props": {
+    "text": {
+     "en": "YuVi Studio · free tools run on your device, nothing is uploaded · new section in testing",
+     "uk": "YuVi Studio · безкоштовні інструменти працюють на вашому пристрої, нічого не завантажується · новий розділ у тестуванні"
+    }
+   }
+  }
+ ]
+}
