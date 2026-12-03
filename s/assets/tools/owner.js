@@ -83,7 +83,7 @@ async function versionsTab(box) {
     // R5 (A4-L-8): a write whose reply was lost is shown as "not confirmed yet" with a button that asks again (same request)
     const failed = (el, prefix, err) => el?.append(h("p", { class: "note res " + (err?.pending ? "warn" : "bad"), role: "status" }, svg(err?.pending ? "info" : "x"), " ", prefix + (err.message || err),
       err?.pending ? h("button", { class: "btn", style: "margin-left:8px", onclick: async ev => { ev.target.disabled = true;
-        try { const r = await settle(err); ev.target.closest("p").replaceChildren(r === "committed" ? L("Saved.", "Збережено.") : L("Changed elsewhere meanwhile; reopen and try again.", "Змінено в іншому місці; відкрийте ще раз і повторіть.")); if (r === "committed") versionsTab(box); }
+        try { const r = await settle(err); ev.target.closest("p").replaceChildren(r === "committed" ? L("Saved.", "Збережено.") : r === "retry" ? L("Part of it was stored, but not the change itself yet: repeat the action.", "Частину даних збережено, але саму зміну ще ні: повторіть дію.") : L("Changed elsewhere meanwhile; reopen and try again.", "Змінено в іншому місці; відкрийте ще раз і повторіть.")); if (r === "committed") versionsTab(box); }
         catch (x) { ev.target.disabled = false; ev.target.closest("p").lastChild.before(" · " + (x.message || x) + " "); } } }, L("Check again", "Перевірити ще раз")) : null));
     rows.push(h("div", { class: "tool", style: "margin-bottom:10px" }, h("h3", { style: "margin:0 0 6px" }, p),
       h("p", { class: "note" }, rec ? L(`Approved: v${rec.approved ?? "—"} · versions: ${rec.versions_total ?? vs.length} · draft: ${rec.draft ? "yes" : "no"}`, `Затверджено: v${rec.approved ?? "—"} · версій: ${rec.versions_total ?? vs.length} · чернетка: ${rec.draft ? "так" : "ні"}`)
@@ -95,7 +95,7 @@ async function versionsTab(box) {
           const bad = await rollbackAudit(p, v); if (bad) { e.target.closest(".tool").append(h("p", { class: "note res warn", role: "status" }, svg("info"), " ", bad)); return; }
           if (v.global) {                                                     // keep the replaced global design (audit MEDIUM-4): append-only snapshots
             try { await replaceGlobal(cleanGlobal(v.global), `before rollback of ${p} to v${v.v}`); }
-            catch (err) { e.target.closest(".tool").append(h("p", { class: "note res bad", role: "status" }, svg("x"), " ", L("Not rolled back: ", "Не повернуто: ") + (err.message || err))); return; }
+            catch (err) { failed(e.target.closest(".tool"), err?.pending ? L("The design of all pages may have changed; the page version was not set: ", "Дизайн усіх сторінок міг змінитися; версію сторінки не встановлено: ") : L("Not rolled back: ", "Не повернуто: "), err); return; }   // A5-L-3
           }
           try { await set({ approved: v.v, draft: null }); }                 // R4 audit A4-L-7: a failed second write is shown, not swallowed
           catch (err) { failed(e.target.closest(".tool"), L("The design of all pages was restored, but the page version was not: ", "Дизайн усіх сторінок повернуто, але версію сторінки — ні: "), err); } } }, L("Roll back to this", "Повернути цю") + (v.global || v.global_sha ? L(" (incl. design of all pages)", " (разом із дизайном усіх сторінок)") : "")) : null,

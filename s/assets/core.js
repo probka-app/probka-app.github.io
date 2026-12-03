@@ -194,7 +194,9 @@ function apply(st, e, stream) {
       else if (o.op === "del") delete st.fields[o.k];
       else if (o.op === "ver") {
         const v = o.entry?.v;
-        if (!Number.isInteger(v) || v <= st.vmax) throw new Error(stream + ": version v" + v + " is not after v" + st.vmax + " (event " + e.version + ")");
+        // A5-M-1: a number that does not increase (only a buggy writer) is ignored and counted, never fatal, so a refold,
+        // verifyStream and repairStream keep working; diff() refuses to write one
+        if (!Number.isInteger(v) || v <= st.vmax) { st.ignored++; continue; }
         st.vtail.push(o.entry); st.vcount++; st.vmax = v;
       }
       else throw new Error(stream + ": unknown op " + o.op);
@@ -281,25 +283,42 @@ async function eventsAfter(stream, after) {
   for (;;) { const rows = (await rpc("history_stream_after", { p_stream: stream, p_after_version: after, p_limit: 1000 })) || [];
     journalStats.events_read += rows.length; out.push(...rows); if (rows.length < 1000) return out; after = rows[rows.length - 1].version; }
 }
+// R5 audit A5-M-1: a checkpoint is used only after it is VERIFIED against the one before it (or v1): the earlier state
+// plus the events between them, folded and normalized, must hash to the checkpoint's state. A wrong but well-formed
+// checkpoint (a buggy writer) is skipped like a broken one. Cost stays bounded: about two checkpoint intervals of
+// events and two state objects. A network error is an error, never a reason to skip (A5-L-1).
 async function coldLoad(stream, head) {
-  const back = [], skipped = [];                                        // newest first, until the nearest GOOD checkpoint
-  let before = head.version + 1, lim = CKPT + 2;                       // a checkpoint is normally within the last CKPT+1 events
+  const back = [], skipped = [];                                        // newest first
+  let cand = null;                                                      // {i, e, s}: newest checkpoint not yet verified
+  const skip = (e, err) => { skipped.push({ version: e.version, error: String(err?.message || err).slice(0, 200) }); journalStats.ckpt_skipped++; };
+  const load1 = async (e, i) => { try { const s = await getObj(e.body.state); fromSnap(s, e, stream); return { i, e, s }; } catch (err) { if (err?.transport) throw err; skip(e, err); return null; } };
+  const foldFrom = (base, from, to) => { let st = base; for (let k = from; k >= to; k--) st = apply(st, back[k], stream); return st; };   // back[from..to], oldest first
+  const check = async (prev) => {                                       // is cand right, given prev (or v1 when null)?
+    try {
+      let st = prev ? foldFrom(fromSnap(prev.s, prev.e, stream), prev.i, cand.i + 1) : foldFrom(empty(), back.length - 1, cand.i + 1);
+      st = await normalize(st, hashOnly);
+      if (await sha256hex(canon(snapshot(st))) === cand.e.body.state) return true;
+      skip(cand.e, "state does not match a refold from " + (prev ? "checkpoint v" + prev.e.version : "v1"));
+    } catch (err) { if (err?.transport) throw err; skip(cand.e, err); }
+    return false;
+  };
+  const use = c => { let st = fromSnap(c.s, c.e, stream); st = foldFrom(st, c.i, 0); st.recovered = skipped; return st; };
+  let before = head.version + 1, lim = 2 * CKPT + 4;
   while (before > 1) {
     const rows = (await rpc("history_page", { p_stream: stream, p_before_version: before, p_limit: lim })) || []; lim = 200;
     journalStats.events_read += rows.length; if (!rows.length) break;
     for (const e of rows) {
       back.push(e);
-      if (e.kind === "checkpoint" && e.body?.state) {
-        try {                                                           // A4-L-5: a bad one is skipped, never fatal
-          let st = fromSnap(await getObj(e.body.state), e, stream);
-          for (const x of back.slice().reverse()) st = apply(st, x, stream);
-          st.recovered = skipped; return st;
-        } catch (err) { skipped.push({ version: e.version, error: String(err?.message || err).slice(0, 200) }); journalStats.ckpt_skipped++; }
-      }
+      if (e.kind !== "checkpoint" || !e.body?.state) continue;
+      const c = await load1(e, back.length - 1); if (!c) continue;
+      if (!cand) { cand = c; continue; }
+      if (await check(c)) return use(cand);
+      cand = c;                                                         // the older one becomes the candidate
     }
     before = rows[rows.length - 1].version;
   }
-  let st = empty(); for (const x of back.slice().reverse()) st = apply(st, x, stream); st.recovered = skipped; return st;
+  if (cand && await check(null)) return use(cand);                      // the first checkpoint: checked against v1
+  const st = foldFrom(empty(), back.length - 1, 0); st.recovered = skipped; return st;
 }
 async function load(stream, full = false) {
   for (let i = 0; i < 3; i++) {
@@ -418,7 +437,10 @@ export async function writeKV(key, next, reason, base) {
   const stream = JSTREAM(key);
   if (!stream || await journalMode() === "kv") return kvRaw.set(key, next);
   let st = base?.state || await load(stream);
-  if (st.through === 0) st = await importLegacy(stream, key, st);
+  if (st.through === 0) {
+    try { st = await importLegacy(stream, key, st); }
+    catch (e) { if (e.pending && e.done) { const f = e.done; e.done = r => { f(r); return { status: "imported" }; }; } throw e; }   // A5-M-2
+  }
   const ops = await diff(stream, st, next);
   if (!ops.length) return { status: "unchanged", version: st.through };
   return commit(stream, st, ops, reason);
@@ -435,10 +457,12 @@ export const ownerKV = {
 };
 // Read-modify-write with retry on conflict. `fn(current)` returns the new value (or undefined: nothing to write).
 // Each attempt uses the version IT read as the CAS base (R3-L5). A Pending error is passed to the caller as is.
-// A pending write: confirm (same request, same key) up to twice. "committed" | "conflict"; still unknown: throws Pending.
+// A pending write: confirm (same request, same key) up to twice. "committed" (the caller's own change landed) |
+// "conflict" | "retry" (A5-M-2: the lost reply was an object upload or the first-write import, so the change itself was
+// not sent yet: read again and write again; objects already stored are not sent twice). Still unknown: throws Pending.
 export async function settle(e, tries = 2) {
   for (let i = 0; ; i++) {
-    try { await e.confirm(); return "committed"; } catch (x) {
+    try { const r = await e.confirm(); return r?.status === "committed" ? "committed" : "retry"; } catch (x) {
       if (x.conflict) return "conflict"; if (!x.pending || i + 1 >= tries) throw x;
       e = x; await new Promise(ok => setTimeout(ok, 800 * (i + 1)));
     }
@@ -449,7 +473,7 @@ export async function updateKV(key, fn, reason, tries = 8) {
     const b = await readKV(key), next = await fn(b.value);
     if (next === undefined) return b.value;
     try { await writeKV(key, next, reason, b); return next; } catch (e) {
-      if (e.pending) { const r = await settle(e); if (r === "committed") return next; }   // A4-L-8; "conflict": read again
+      if (e.pending) { const r = await settle(e); if (r === "committed") return next; }   // A4-L-8; "conflict"/"retry": read again
       else if (!e.conflict) throw e;
     }
     await new Promise(ok => setTimeout(ok, Math.random() * 150 * (i + 1)));   // jittered back-off: writers stop colliding in step
