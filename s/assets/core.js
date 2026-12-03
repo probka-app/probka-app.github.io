@@ -63,6 +63,35 @@ export const auth = {
     return this.refresh();
   },
   async signOut() { const c = await sb(); await c.auth.signOut({ scope: "local" }); this.user = null; this.owner = false; },
+  // D-01a: account functions that so far lived only in the old root page (registration, forgotten password, new password)
+  back() { return location.origin + BASE + "account/"; },
+  async signUp(email, password) {
+    const c = await sb(); const { data, error } = await c.auth.signUp({ email, password, options: { data: { phone: null }, emailRedirectTo: this.back() } });
+    if (error) throw new Error(/already/i.test(error.message) ? L("This email is already registered: sign in or reset the password", "Ця пошта вже зареєстрована: увійдіть або відновіть пароль") : error.message);
+    await this.refresh(); return { confirm: !data.session };
+  },
+  async resetPassword(email) {
+    const c = await sb(); const { error } = await c.auth.resetPasswordForEmail(email, { redirectTo: this.back() });
+    if (error) throw new Error(error.message);
+  },
+  async setPassword(password) {
+    const c = await sb(); const { error } = await c.auth.updateUser({ password });
+    if (error) throw new Error(error.message);
+    try { sessionStorage.removeItem("ys.recovery"); } catch {}
+  },
+  // a sign-in link (confirmation, recovery) lands anywhere under /s/ (also through the root forwarder): let supabase-js read
+  // the hash, then send a recovery to the account page, where a new password is asked for
+  async fromLink() {
+    const q = new URLSearchParams(location.hash.slice(1));
+    if (!q.has("access_token") && !q.has("error_description")) return false;
+    const recovery = q.get("type") === "recovery";
+    const c = await sb(); await c.auth.getSession();                 // waits until the link's session is stored
+    if (q.has("error_description")) { try { sessionStorage.setItem("ys.linkError", q.get("error_description")); } catch {} }
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    if (recovery) { try { sessionStorage.setItem("ys.recovery", "1"); } catch {} }
+    if ((recovery || q.has("error_description")) && PAGE !== "account") { location.replace(BASE + "account/"); return true; }
+    return false;
+  },
 };
 // owner-only private store (existing owner_kv RPCs; the server checks is_owner)
 export const ownerKV = {
@@ -198,6 +227,7 @@ export async function boot(rerender = false) {
     if (spec) { document.documentElement.lang = LANG; const main = h("main", {}, h("div", { class: "wrap", id: "page" })); document.body.replaceChildren(main); await renderPage(spec, $("#page"), {}); return; }
   }
   document.documentElement.lang = LANG;
+  if (!booted) { try { if (await auth.fromLink()) return; } catch { /* a broken link: public mode */ } }
   if (!booted || rerender) { try { await auth.refresh(); } catch { /* offline auth: public mode */ } }
   booted = true;
   const res = await fetch(BASE + "specs/" + page + ".json", { cache: "no-cache" });
