@@ -32,7 +32,11 @@ export function attach({ page, spec, global, source, root }) {
 // action only if the account's spec of this page already has a tool with that action: the editor cannot create one.
 const sanitize = (spec, server) => {
   const actions = new Set(); const seen = new Set();
-  const scan = l => (l || []).forEach(c => { if (c?.type === "tool" && c.props?.action) actions.add(c.props.action); scan(c?.children); }); scan(server?.components);
+  // audit PILOT S-M1: props the editor cannot edit (card icon/tone, …) survive when the account's spec already has the same
+  // key with the same value on a component of the same type: nothing new can enter, nothing existing is stripped
+  const known = new Set(), J = JSON.stringify;
+  const scan = l => (l || []).forEach(c => { if (!c) return; if (c.type === "tool" && c.props?.action) actions.add(c.props.action);
+    for (const [k, v] of Object.entries(c.props || {})) known.add(J([c.type, k, v])); scan(c.children); }); scan(server?.components);
   const txt = v => typeof v === "string" ? (v.length <= 500 ? v : null)
     : (v && typeof v === "object") ? Object.fromEntries(["en", "uk"].filter(k => typeof v[k] === "string" && v[k].length <= 500).map(k => [k, v[k]])) : null;
   const keep = c => { if (!(c && TYPES.includes(c.type) && typeof c.id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(c.id)) || seen.has(c.id)) return false; seen.add(c.id); return true; };
@@ -42,12 +46,19 @@ const sanitize = (spec, server) => {
     for (const k of LINK_PROPS[c.type] || []) if (typeof src[k] === "string" && safeHref(src[k]) === src[k]) props[k] = src[k];
     if (c.type === "button" && src.variant === "primary") props.variant = "primary";
     if (c.type === "tool" && actions.has(src.action)) props.action = src.action;
+    for (const [k, v] of Object.entries(src)) if (!(k in props) && k !== "action" && known.has(J([c.type, k, v]))) props[k] = v;
     const o = { id: c.id, type: c.type, props };
     if (c.style && typeof c.style === "object") o.style = Object.fromEntries(Object.entries(c.style).filter(([k, v]) => STYLE_KEYS[k] && validStyle(k, v, c.type)));
     if (CONTAINERS.includes(c.type) || c.type === "section") o.children = walk(c.children);
     return o; }).filter(c => c.type !== "tool" || c.props.action);
   const base = (server && typeof server === "object") ? server : {};
-  return { ...base, components: walk(spec.components) };       // top-level keys come from the account's spec, never from local storage
+  const out = { ...base, components: walk(spec.components) };   // other top-level keys come from the account's spec, never from local storage
+  if (spec.typeStyles || spec.tokens) {                          // S-M1: page-level design passes the same rules as the global one
+    const g = cleanGlobal({ tokens: spec.tokens, typeStyles: spec.typeStyles });
+    if (Object.keys(g.tokens).length) out.tokens = g.tokens; else delete out.tokens;
+    if (Object.keys(g.typeStyles).length) out.typeStyles = g.typeStyles; else delete out.typeStyles;
+  }
+  return out;
 };
 async function offerLocalDraft() {
   const meta = store.get("ys.draft.meta." + S.page), local = store.get("ys.draft." + S.page);
@@ -159,7 +170,8 @@ async function auditChange(spec, global, allPages, since = "edit") {
 let globalDirty = false;
 function scheduleSave(g) {
   globalDirty = globalDirty || g; store.set("ys.draft." + S.page, S.spec);
-  store.set("ys.draft.meta." + S.page, { at: new Date().toISOString(), saved: false, global: globalDirty ? S.global : null });   // A-L1 setStatus(L("Saving…", "Збереження…"));
+  store.set("ys.draft.meta." + S.page, { at: new Date().toISOString(), saved: false, global: globalDirty ? S.global : null });   // A-L1
+  setStatus(L("Saving…", "Збереження…"));
   clearTimeout(S.saveT); S.saveT = setTimeout(saveNow, 1000);
 }
 async function saveNow() { S.saving = saveNow0(); return S.saving; }
