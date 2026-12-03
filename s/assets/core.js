@@ -164,7 +164,15 @@ export function applyTokens(tokens = {}) {
 // below 4.5:1 against the background it actually sits on. Used before applying a global change, before approving and
 // before rolling back, on every dependent page, so a change that is fine here cannot break another page.
 export const MIN_CONTRAST = 4.5;
+// Both languages are audited (PILOT-001-R2): a text may exist, or be longer, in one language only.
+export const AUDIT_LANGS = ["uk", "en"];
 export function contrastAudit(spec) {
+  const keep = LANG, bad = [];
+  try { for (const lg of AUDIT_LANGS) { LANG = lg; bad.push(...contrastAudit1(spec).map(f => ({ ...f, lang: lg }))); } }
+  finally { LANG = keep; }
+  return bad;
+}
+function contrastAudit1(spec) {
   const host = h("div", { class: "wrap", "aria-hidden": "true", style: "position:absolute;left:-10000px;top:0;width:390px;visibility:hidden" });
   document.body.append(host);
   try {
@@ -262,6 +270,8 @@ export async function boot(rerender = false) {
     if (spec) { document.documentElement.lang = LANG; const main = h("main", {}, h("div", { class: "wrap", id: "page" })); document.body.replaceChildren(main); await renderPage(spec, $("#page"), {}); return; }
   }
   document.documentElement.lang = LANG;
+  // isolate /s/ from the legacy root service worker (see s/sw.js); the preview iframes above never register anything
+  if (!booted && "serviceWorker" in navigator) navigator.serviceWorker.register(BASE + "sw.js", { scope: BASE }).catch(() => {});
   if (!booted || rerender) { try { await auth.refresh(); } catch { /* offline auth: public mode */ } }
   booted = true;
   const res = await fetch(BASE + "specs/" + page + ".json", { cache: "no-cache" });

@@ -1,6 +1,6 @@
 // Owner design editor. Loaded only when the server says the signed-in user is the owner (rpc is_owner).
 // It edits the same PageSpec the site renders; every change is a validated patch (patch.js). No code can be injected.
-import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, PALETTE, STYLE_COLORS, TEXT_ROLE, BG_ROLE, svg, contrastAudit, MIN_CONTRAST } from "./core.js";
+import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, PALETTE, STYLE_COLORS, TEXT_ROLE, BG_ROLE, svg, contrastAudit, MIN_CONTRAST, TYPES, validStyle } from "./core.js";
 import { clone, applyPatch, applyGlobal, parseCommand, countType, TEXT_PROPS, LINK_PROPS, ADDABLE, CONTAINERS } from "./patch.js";
 
 const PAGES = ["home", "tools", "photo", "audio", "thumbnail", "motion", "catalog", "gallery", "account", "owner"];
@@ -31,6 +31,33 @@ export function attach({ page, spec, global, source, root }) {
   root.addEventListener("click", onClick, true);
   addEventListener("scroll", placeHandles, { passive: true }); addEventListener("resize", placeHandles);
   window.YS_EDITOR = S;                                            // for tests and debugging
+  offerLocalDraft();
+}
+
+// ---------- local draft backup (PILOT-001-R2): written on every change, offered back if the server save never finished
+const sanitize = spec => {                       // only known types and allowed styles survive; nothing is executed
+  const walk = l => (Array.isArray(l) ? l : []).filter(c => c && TYPES.includes(c.type) && typeof c.id === "string").map(c => {
+    const o = { id: c.id, type: c.type, props: (c.props && typeof c.props === "object") ? c.props : {} };
+    if (c.style) o.style = Object.fromEntries(Object.entries(c.style).filter(([k, v]) => validStyle(k, v, c.type)));
+    if (c.children) o.children = walk(c.children);
+    return o; });
+  return { ...spec, components: walk(spec.components) };
+};
+async function offerLocalDraft() {
+  const meta = store.get("ys.draft.meta." + S.page), local = store.get("ys.draft." + S.page);
+  if (!meta || meta.saved || !local?.components) return;
+  let server; try { const r = await loadRec(); server = r.draft || S.spec; } catch { return; }    // decide only against what the server really has
+  if (JSON.stringify(local) === JSON.stringify(server)) { store.set("ys.draft.meta." + S.page, { ...meta, saved: true }); return; }
+  const box = h("div", { class: "ed-restore note res warn", role: "status", style: "position:fixed;left:12px;right:12px;bottom:72px;z-index:60;background:var(--surface,#101010);padding:12px;border-radius:12px" },
+    svg("info"), " ", L(`A local draft from ${new Date(meta.at).toLocaleString()} was not saved to your account.`, `Локальну чернетку від ${new Date(meta.at).toLocaleString()} не було збережено у ваш акаунт.`), " ",
+    h("button", { class: "btn primary", "data-restore": "yes", onclick: async () => {
+      const spec = sanitize(local), g = meta.global ? cleanGlobal(meta.global) : S.global;
+      const bad = await auditChange(spec, g, !!meta.global, "edit");
+      if (bad) { box.replaceChildren(svg("info"), " ", bad); return; }
+      commit(spec, g, "restore local draft"); box.remove();
+    } }, L("Restore", "Відновити")), " ",
+    h("button", { class: "btn", "data-restore": "no", onclick: () => { store.set("ys.draft.meta." + S.page, { ...meta, saved: true, discarded: true }); box.remove(); } }, L("Discard", "Відкинути")));
+  document.body.append(box);
 }
 
 // the owner's version record must be read successfully before anything is written back (never overwrite history with an empty record)
@@ -88,7 +115,7 @@ async function pageSpecs() {
   }));
   return (S.others = o);                                                               // cached only when every page was read
 }
-const failKey = f => [f.cid, f.text, f.fg, f.bg].join("|");
+const failKey = f => [f.lang, f.cid, f.text, f.fg, f.bg].join("|");
 // A change may not create a new text/background pair below 4.5:1 on any page it reaches. Pairs that already failed before
 // the change are reported by the audit tool but do not block (they are not caused by this change).
 // `since`: "edit" compares with the current draft. "approval" compares with the PUBLIC spec of each page (no owner design):
@@ -108,8 +135,9 @@ async function auditChange(spec, global, allPages, since = "edit") {
     const fresh = contrastAudit(mergeGlobal(after, global)).filter(f => !before.has(failKey(f)));
     if (fresh.length) {
       const f = fresh.sort((a, b) => a.r - b.r)[0];
-      return L(`Not applied: contrast ${f.r}:1 < ${MIN_CONTRAST}:1 on page “${p}” (${f.type || "text"} “${f.text}”, ${f.fg} on ${f.bg}); ${fresh.length} place(s) in total.`,
-        `Не застосовано: контраст ${f.r}:1 < ${MIN_CONTRAST}:1 на сторінці «${p}» (${f.type || "текст"} «${f.text}», ${f.fg} на ${f.bg}); усього місць: ${fresh.length}.`);
+      const lg = (f.lang || "").toUpperCase();
+      return L(`Not applied: contrast ${f.r}:1 < ${MIN_CONTRAST}:1 on page “${p}”, ${lg} version (${f.type || "text"} “${f.text}”, ${f.fg} on ${f.bg}); ${fresh.length} place(s) in total.`,
+        `Не застосовано: контраст ${f.r}:1 < ${MIN_CONTRAST}:1 на сторінці «${p}», версія ${lg} (${f.type || "текст"} «${f.text}», ${f.fg} на ${f.bg}); усього місць: ${fresh.length}.`);
     }
   }
   return null;
@@ -118,15 +146,23 @@ async function auditChange(spec, global, allPages, since = "edit") {
 // ---------- autosave (draft) to the owner store + local backup
 let globalDirty = false;
 function scheduleSave(g) {
-  globalDirty = globalDirty || g; store.set("ys.draft." + S.page, S.spec); setStatus(L("Saving…", "Збереження…"));
+  globalDirty = globalDirty || g; store.set("ys.draft." + S.page, S.spec);
+  store.set("ys.draft.meta." + S.page, { at: new Date().toISOString(), saved: false, global: g ? S.global : null }); setStatus(L("Saving…", "Збереження…"));
   clearTimeout(S.saveT); S.saveT = setTimeout(saveNow, 1000);
 }
 async function saveNow() { S.saving = saveNow0(); return S.saving; }
 async function saveNow0() {
   try {
-    const rec = await loadRec(); rec.draft = S.spec; rec.draftAt = new Date().toISOString(); S.rec = rec;
+    const rec = await loadRec(), spec = S.spec; rec.draft = spec; rec.draftAt = new Date().toISOString(); S.rec = rec;
     await ownerKV.set("uvt.page." + S.page, rec);
-    if (globalDirty) { await ownerKV.set("uvt.global", S.global); globalDirty = false; }
+    if (globalDirty) {
+      // keep the global design this editing session replaced (once per session, append-only) so it can be restored
+      if (!S.globalKept) { const cur = await ownerKV.get("uvt.global"); const hist = (await ownerKV.get("uvt.global.history")) || [];
+        if (cur && JSON.stringify(cur) !== JSON.stringify(S.global)) { hist.push({ at: new Date().toISOString(), reason: `before editing on page ${S.page}`, global: cur }); await ownerKV.set("uvt.global.history", hist); }
+        S.globalKept = true; }
+      await ownerKV.set("uvt.global", S.global); globalDirty = false;
+    }
+    if (S.spec === spec) store.set("ys.draft.meta." + S.page, { at: rec.draftAt, saved: true, global: null });
     S.source = "draft"; if (Date.now() - (S.warnAt || 0) > 8000) setStatus(L("Draft saved ", "Чернетку збережено ") + new Date().toLocaleTimeString().slice(0, 5));   // a fresh warning stays visible
   } catch (e) { setStatus("❌ " + L("Not saved: ", "Не збережено: ") + e.message); }
 }

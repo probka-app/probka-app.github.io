@@ -83,7 +83,30 @@ async function versionsTab(box) {
         rec?.draft ? h("button", { class: "btn", onclick: () => set({ draft: null }) }, L("Discard draft", "Скасувати чернетку")) : null)));
   }
   box.replaceChildren(h("p", { class: "note" }, L("Approved versions are visible only to you. Publishing to everyone goes through a release check (a separate pull request), never directly from the editor.",
-    "Затверджені версії бачите лише ви. Публікація для всіх іде через релізну перевірку (окремий pull request), ніколи напряму з редактора.")), ...rows);
+    "Затверджені версії бачите лише ви. Публікація для всіх іде через релізну перевірку (окремий pull request), ніколи напряму з редактора.")), await globalSection(() => versionsTab(box)), ...rows);
+}
+
+// Global design history (PILOT-001-R2): every replaced global design is kept in uvt.global.history (append-only, never cut).
+// Restoring one audits every page in both languages first and keeps the design it replaces, so a restore is reversible.
+const gText = g => { const tk = Object.entries(g?.tokens || {}).map(([k, v]) => `${k}=${v}`), ts = Object.entries(g?.typeStyles || {}).map(([k, v]) => `${k}{${Object.entries(v).map(([a, b]) => a + ":" + b).join(", ")}}`); return [...tk, ...ts].join(" · ") || L("default design", "стандартний дизайн"); };
+async function globalSection(refresh) {
+  let cur = null, hist = [], err = null;
+  try { cur = await ownerKV.get("uvt.global"); hist = (await ownerKV.get("uvt.global.history")) || []; } catch (e) { err = e.message; }
+  const out = h("div", { class: "tool", style: "margin-bottom:10px", "data-global-history": "" }, h("h3", { style: "margin:0 0 6px" }, L("Design of all pages", "Дизайн усіх сторінок")));
+  if (err) { out.append(h("p", { class: "note res warn" }, svg("info"), " ", L("Could not read the global design: ", "Не вдалося прочитати глобальний дизайн: ") + err)); return out; }
+  out.append(h("p", { class: "note" }, L("Now: ", "Зараз: ") + gText(cur)),
+    h("p", { class: "note" }, L(`Earlier designs kept: ${hist.length}.`, `Збережено попередніх дизайнів: ${hist.length}.`)));
+  // stacked rows, not a table: long design descriptions must wrap on a 390 px phone (no horizontal scroll)
+  if (hist.length) out.append(h("div", {}, hist.map((x, i) => [x, i]).reverse().map(([x, i]) => h("div", { style: "border-top:1px solid var(--line,#292929);padding:8px 0;overflow-wrap:anywhere" },
+    h("p", { class: "note", style: "margin:0" }, when(x.at) + " · " + (x.reason || "")), h("p", { style: "margin:4px 0" }, gText(x.global)),
+    h("div", {}, h("button", { class: "btn", "data-restore-global": String(i), onclick: async e => {
+      const bad = await rollbackAudit(null, { global: x.global });
+      if (bad) { e.target.closest(".tool").append(h("p", { class: "note res warn", role: "status" }, svg("info"), " ", bad)); return; }
+      const now = await ownerKV.get("uvt.global"), all = (await ownerKV.get("uvt.global.history")) || [];   // re-read before writing
+      if (now && JSON.stringify(now) !== JSON.stringify(x.global)) all.push({ at: new Date().toISOString(), reason: `before restoring the design of ${x.at}`, global: now });
+      await ownerKV.set("uvt.global.history", all); await ownerKV.set("uvt.global", x.global); refresh();
+    } }, L("Restore", "Відновити")))))));
+  return out;
 }
 // Rolling back restores a page AND the global design saved with that version, so every page is audited first:
 // the rollback may not create a text/background pair below 4.5:1 that the pages do not already have now.
@@ -96,14 +119,15 @@ async function ownerView(p) {
 export async function rollbackAudit(page, v) {
   let gNow; try { gNow = await ownerKV.get("uvt.global"); }                               // fail closed (audit NEW-E)
   catch (e) { return L(`Not rolled back: the global design could not be read for the contrast check (${e.message}).`, `Не повернуто: не вдалося прочитати глобальний дизайн для перевірки контрасту (${e.message}).`); }
-  const gNew = v.global || gNow, key = f => [f.cid, f.text, f.fg, f.bg].join("|");
+  const gNew = v.global || gNow, key = f => [f.lang, f.cid, f.text, f.fg, f.bg].join("|");
   for (const p of (v.global ? PAGES : [page])) {
     let cur; try { cur = await ownerView(p); }
     catch (e) { return L(`Not rolled back: page “${p}” could not be read for the contrast check (${e.message}).`, `Не повернуто: не вдалося прочитати сторінку «${p}» для перевірки контрасту (${e.message}).`); }
     const before = new Set(contrastAudit(mergeGlobal(cur, gNow)).map(key));
     const fresh = contrastAudit(mergeGlobal(p === page ? v.spec : cur, gNew)).filter(f => !before.has(key(f)));
     if (fresh.length) { const f = fresh.sort((a, b) => a.r - b.r)[0];
-      return L(`Not rolled back: contrast ${f.r}:1 < ${MIN_CONTRAST}:1 on page “${p}” (“${f.text}”, ${f.fg} on ${f.bg}).`, `Не повернуто: контраст ${f.r}:1 < ${MIN_CONTRAST}:1 на сторінці «${p}» («${f.text}», ${f.fg} на ${f.bg}).`); }
+      const lg = (f.lang || "").toUpperCase();
+      return L(`Not rolled back: contrast ${f.r}:1 < ${MIN_CONTRAST}:1 on page “${p}”, ${lg} version (“${f.text}”, ${f.fg} on ${f.bg}).`, `Не повернуто: контраст ${f.r}:1 < ${MIN_CONTRAST}:1 на сторінці «${p}», версія ${lg} («${f.text}», ${f.fg} на ${f.bg}).`); }
   }
   return null;
 }
