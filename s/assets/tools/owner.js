@@ -1,6 +1,6 @@
 // Owner cabinet (private). Everything here reads/writes the existing owner-only store (owner_kv RPCs, server checks is_owner()).
 // Nothing private is shipped in this public file: private content lives in the owner's database rows.
-import { h, t, L, BASE, auth, ownerKV, download, svg, contrastAudit, mergeGlobal, MIN_CONTRAST, replaceGlobal } from "../core.js";
+import { h, t, L, BASE, auth, ownerKV, updateKV, download, svg, contrastAudit, mergeGlobal, MIN_CONTRAST, replaceGlobal } from "../core.js";
 import { cleanGlobal } from "../patch.js";
 import { itemCard, badge, STATUS } from "./catalog.js";
 import { run, TESTS } from "./selftest.js";
@@ -66,7 +66,8 @@ async function versionsTab(box) {
     let rec = null; try { rec = await ownerKV.get("uvt.page." + p); } catch {}
     const vs = rec?.versions || [];
     // re-read right before writing (audit MEDIUM-5): never write back a record that another tab has changed since
-    const set = async (patch) => { const now = await ownerKV.get("uvt.page." + p); await ownerKV.set("uvt.page." + p, { ...(now || { versions: [] }), ...patch }); versionsTab(box); };
+    // S-M2: read-modify-write with compare-and-set where the journal is installed (re-read and re-apply on a conflict)
+    const set = async (patch, why) => { await updateKV("uvt.page." + p, now => ({ ...(now || { versions: [] }), ...patch }), why || `cabinet change of page ${p}`); versionsTab(box); };
     rows.push(h("div", { class: "tool", style: "margin-bottom:10px" }, h("h3", { style: "margin:0 0 6px" }, p),
       h("p", { class: "note" }, rec ? L(`Approved: v${rec.approved ?? "—"} · versions: ${vs.length} · draft: ${rec.draft ? "yes" : "no"}`, `Затверджено: v${rec.approved ?? "—"} · версій: ${vs.length} · чернетка: ${rec.draft ? "так" : "ні"}`)
         : L("Public version only (no private versions yet).", "Лише публічна версія (приватних ще немає).")),

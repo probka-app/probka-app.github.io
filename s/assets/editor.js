@@ -1,6 +1,6 @@
 // Owner design editor. Loaded only when the server says the signed-in user is the owner (rpc is_owner).
 // It edits the same PageSpec the site renders; every change is a validated patch (patch.js). No code can be injected.
-import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, PALETTE, STYLE_COLORS, TEXT_ROLE, BG_ROLE, svg, contrastAudit, MIN_CONTRAST, TYPES, validStyle, safeHref, replaceGlobal } from "./core.js";
+import { h, L, t, LANG, BASE, ownerKV, updateKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, PALETTE, STYLE_COLORS, TEXT_ROLE, BG_ROLE, svg, contrastAudit, MIN_CONTRAST, TYPES, validStyle, safeHref, replaceGlobal } from "./core.js";
 import { clone, applyPatch, applyGlobal, parseCommand, countType, TEXT_PROPS, LINK_PROPS, ADDABLE, CONTAINERS, cleanGlobal } from "./patch.js";
 
 const PAGES = ["home", "tools", "photo", "audio", "thumbnail", "motion", "catalog", "gallery", "account", "owner"];
@@ -183,8 +183,10 @@ async function writeGlobal(reason) {
 }
 async function saveNow0() {
   try {
-    const rec = await loadRec(), spec = S.spec; rec.draft = spec; rec.draftAt = new Date().toISOString(); S.rec = rec;
-    await ownerKV.set("uvt.page." + S.page, rec);
+    // S-M2: re-read and re-apply on a conflict (the cabinet may have changed the record meanwhile); never write a stale record
+    const spec = S.spec, at = new Date().toISOString();
+    const rec = await updateKV("uvt.page." + S.page, cur => ({ ...(cur || { versions: [], approved: null, draft: null }), draft: spec, draftAt: at }), `draft of page ${S.page}`);
+    S.rec = rec;
     if (globalDirty) { await writeGlobal(`before editing on page ${S.page}`); globalDirty = false; }
     if (S.spec === spec) store.set("ys.draft.meta." + S.page, { at: rec.draftAt, saved: true, global: null });
     S.source = "draft"; if (Date.now() - (S.warnAt || 0) > 8000) setStatus(L("Draft saved ", "Чернетку збережено ") + new Date().toLocaleTimeString().slice(0, 5));   // a fresh warning stays visible
@@ -360,14 +362,16 @@ async function approve() {
   const bad = await auditChange(S.spec, S.global, JSON.stringify(S.global || {}) !== JSON.stringify(S.global0 || {}), "approval");
   if (bad) { setStatus("⚠️ " + bad.replace(/^Not applied/, "Not approved").replace(/^Не застосовано/, "Не затверджено")); return; }
   let rec; try { rec = await loadRec(); } catch (e) { setStatus("❌ " + L("Version history could not be read; nothing was changed: ", "Не вдалося прочитати історію версій; нічого не змінено: ") + e.message); return; }
-  const vs = rec.versions || [];
-  const prev = vs.find(v => v.v === rec.approved); const v = (vs.reduce((m, x) => Math.max(m, x.v), 0)) + 1;
-  vs.push({ v, spec: S.spec, global: S.global, at: new Date().toISOString(), note, base: prev ? await specHash(prev.spec) : "public", hash: await specHash(S.spec) });
   // only now, right before the successful write: stop the pending autosave and wait for one in flight, so neither can
   // re-create the draft after approval; on any earlier return the autosave stays scheduled and edits are kept (NEW-B)
   clearTimeout(S.saveT); try { await S.saving; } catch {}
-  rec.versions = vs; rec.approved = v; rec.draft = null; S.rec = rec;                // all versions kept (was slice(-30))
-  try { await ownerKV.set("uvt.page." + S.page, rec); if (globalDirty) { await writeGlobal(`before approving v${v} of page ${S.page}`); globalDirty = false; }
+  let v = 0; const spec = S.spec, global = S.global, hash = await specHash(spec), at = new Date().toISOString();
+  // S-M2: the new version is computed from the record as it is NOW (re-read on a conflict), all versions kept
+  const build = async cur => { const r = cur || { versions: [], approved: null, draft: null }, vs = [...(r.versions || [])];
+    const prev = vs.find(x => x.v === r.approved); v = vs.reduce((m, x) => Math.max(m, x.v), 0) + 1;
+    vs.push({ v, spec, global, at, note, base: prev ? await specHash(prev.spec) : "public", hash });
+    return { ...r, versions: vs, approved: v, draft: null }; };
+  try { rec = await updateKV("uvt.page." + S.page, build, `approve page ${S.page}`); S.rec = rec; if (globalDirty) { await writeGlobal(`before approving v${v} of page ${S.page}`); globalDirty = false; }
     S.base = display(); S.global0 = clone(S.global); S.source = "approved"; setStatus(L(`Approved v${v} (private). Public release goes through a release check.`, `Затверджено v${v} (приватно). Публічний випуск — через релізну перевірку.`)); }
   catch (e) { setStatus("❌ " + e.message); }
 }

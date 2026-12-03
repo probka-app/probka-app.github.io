@@ -69,18 +69,130 @@ export const auth = {
   async signOut() { const c = await sb(); await c.auth.signOut({ scope: "local" }); this.user = null; this.owner = false; },
 };
 // owner-only private store (existing owner_kv RPCs; the server checks is_owner)
-export const ownerKV = {
+const kvRaw = {
   async get(key) { const c = await sb(); const { data, error } = await c.rpc("owner_kv_get", { p_key: key }); if (error) throw error; return data; },
   async set(key, value) { const c = await sb(); const { error } = await c.rpc("owner_kv_set", { p_key: key, p_value: value }); if (error) throw error; },
 };
-// Replace the design of all pages, keeping the replaced one in uvt.global.history (append-only, never cut). Every writer
-// (editor autosave, approval, cabinet rollback and restore) goes through here (audit R2B-FINISH A-M2..A-M4).
+
+// ---------- design journal (PILOT-001-R3, audit S-M2)
+// Where the yuvi-history journal is installed (history_* RPCs; uvt-core packages/yuvi-history), the design of all pages
+// (uvt.global) and every page record (uvt.page.<p>) are written ONLY as journal events with compare-and-set per stream:
+//   design:global       kind "set" {value, reason}     (the design of all pages)
+//   design:page.<p>     kind "set" {value, reason}     (the page's versions/approved/draft record)
+// A write names the stream version it was based on (the version this tab last read). If another writer got in first,
+// the journal refuses it (status "conflict", the refused body is kept as a conflict draft) and the caller re-reads and
+// re-applies its change: no write is ever lost, and every earlier value stays in the journal (append-only).
+// owner_kv keeps only a PROJECTION (key "yhp.design.<…>", value + marker {stream, through_version, head_hash,
+// value_sha256}). A read checks the marker against history_head and refolds from the journal when it differs, so a
+// missing, stale or half-written projection is never shown as current; it is rewritten (best effort).
+// uvt.global.history is the journal itself in this mode (every replaced design is an earlier "set" event).
+// Mode: one history_head call per page load. "function not found" (PostgREST PGRST202 / 404) = journal not installed
+// = the owner_kv mode above, unchanged; any other error is thrown, never silently switched (no split brain).
+// Existing owner_kv values are imported once as a kind "import" event (with the old uvt.global.history) before the
+// first journal write, so nothing written before the switch is lost.
+export class Conflict extends Error { constructor(stream, actual) { super(L("Changed elsewhere meanwhile", "Змінено в іншому місці тим часом") + ` (${stream} v${actual})`); this.conflict = true; } }
+const JSTREAM = key => key === "uvt.global" ? "design:global" : key.startsWith("uvt.page.") ? "design:page." + key.slice(9) : null;
+const seen = {};                                                       // stream -> version this tab last read
+let modeP = null;
+const rpc = async (fn, args) => { const c = await sb(); const { data, error } = await c.rpc(fn, args); if (error) throw Object.assign(new Error(error.message || fn), { code: error.code }); return data; };
+export function journalMode() {
+  if (!modeP) modeP = rpc("history_head", { p_stream: "design:global" }).then(() => "journal",
+    e => { if (e.code === "PGRST202" || /404|not find|does not exist/i.test(e.message)) return "kv"; modeP = null; throw e; });
+  return modeP;
+}
+const sha256hex = async s => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, "0")).join("");
+const canon = x => JSON.stringify(x, (k, v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : 1)) : v);
+async function jEvents(stream, after = 0) {
+  const out = [];
+  for (;;) { const rows = (await rpc("history_stream_after", { p_stream: stream, p_after_version: after, p_limit: 1000 })) || []; out.push(...rows); if (rows.length < 1000) return out; after = rows[rows.length - 1].version; }
+}
+function fold(stream, events) {                                        // register@1: value = last set/import
+  const st = { value: null, history: [], through: 0, head: "0".repeat(64) };
+  for (const e of events) {
+    if (e.version !== st.through + 1 || e.prev_hash !== st.head) throw new Error(stream + ": journal gap at v" + e.version);
+    if (e.kind === "set" || e.kind === "import") { st.history.push({ v: e.version, at: e.at, reason: e.body?.reason || e.kind, value: e.body?.value ?? null, kind: e.kind }); st.value = e.body?.value ?? null; }
+    st.through = e.version; st.head = e.hash;
+  }
+  return st;
+}
+const PKEY = stream => "yhp." + stream.replace(":", ".");
+async function project(stream, st) {                                  // best effort; the journal is the truth
+  const v = { value: st.value, _projection: { format: "yh-projection/register@1", stream, through_version: st.through, head_hash: st.head } };
+  v._projection.value_sha256 = await sha256hex(canon({ value: st.value }));
+  try { await kvRaw.set(PKEY(stream), v); return true; } catch { return false; }
+}
+async function jRead(stream, full = false) {
+  const head = await rpc("history_head", { p_stream: stream });
+  const cur = full ? null : await kvRaw.get(PKEY(stream)).catch(() => null), m = cur?._projection;
+  if (!full && m && m.stream === stream && m.through_version === head.version && m.head_hash === head.hash && m.value_sha256 === await sha256hex(canon({ value: cur.value }))) {
+    seen[stream] = head.version; return { value: cur.value, version: head.version, projected: "current" };
+  }
+  const st = fold(stream, await jEvents(stream));
+  if (st.through !== head.version) throw new Error(stream + ": journal changed while reading, try again");
+  seen[stream] = st.through;
+  return { value: st.value, version: st.through, history: st.history, projected: (await project(stream, st)) ? "repaired" : "stale" };
+}
+async function jAppend(stream, expected, kind, body) {
+  const key = "ys-" + crypto.randomUUID();                             // the SAME key on every retry: a lost reply is replayed, not doubled
+  let r, last;
+  for (let i = 0; i < 3; i++) {
+    try { r = await rpc("history_append", { p_stream: stream, p_expected_version: expected, p_kind: kind, p_body: body, p_idem_key: key }); break; }
+    catch (e) { last = e; if (e.code && !/^(PGRST5|08|57P)/.test(String(e.code))) throw e; await new Promise(ok => setTimeout(ok, 300 * (i + 1))); }
+  }
+  if (!r) throw last;
+  if (r.status === "conflict") { delete seen[stream]; throw new Conflict(stream, r.actual_version); }
+  seen[stream] = r.version;
+  project(stream, fold(stream, await jEvents(stream))).catch(() => {});   // reconcile repairs it if this step is lost
+  return r;
+}
+async function jSet(key, value, reason) {
+  const stream = JSTREAM(key);
+  if (!(stream in seen)) await jRead(stream);
+  let base = seen[stream];
+  if (base === 0) {                                                    // first journal write: import what owner_kv holds
+    const legacy = await kvRaw.get(key);
+    const lh = key === "uvt.global" ? await kvRaw.get("uvt.global.history") : undefined;
+    if (legacy != null || lh != null) { await jAppend(stream, 0, "import", { value: legacy ?? null, legacy_history: lh ?? null, reason: "import from owner_kv " + key }); base = 1; }
+  }
+  return jAppend(stream, base, "set", { value, reason: String(reason || "edit").slice(0, 300) });
+}
+export const ownerKV = {
+  async get(key) {
+    const stream = JSTREAM(key);
+    if (key === "uvt.global.history" && await journalMode() === "journal") {
+      const r = await jRead("design:global", true);
+      return r.history.slice(0, -1).map(x => ({ at: x.at, id: "v" + x.v, reason: x.reason, global: x.value, v: x.v }));
+    }
+    if (!stream || await journalMode() === "kv") return kvRaw.get(key);
+    const r = await jRead(stream);
+    if (r.version === 0) return kvRaw.get(key);                       // nothing in the journal yet: the owner_kv value
+    return r.value;
+  },
+  async set(key, value, reason) {
+    const stream = JSTREAM(key);
+    if (key === "uvt.global.history" && await journalMode() === "journal") return;   // the journal is the history
+    if (!stream || await journalMode() === "kv") return kvRaw.set(key, value);
+    return jSet(key, value, reason);
+  },
+};
+// Read-modify-write with retry on conflict. `fn(current)` returns the new value (or undefined: nothing to write).
+export async function updateKV(key, fn, reason, tries = 5) {
+  for (let i = 0; i < tries; i++) {
+    const cur = await ownerKV.get(key), next = await fn(cur);
+    if (next === undefined) return cur;
+    try { await ownerKV.set(key, next, reason); return next; } catch (e) { if (!e.conflict) throw e; }
+  }
+  throw new Error(L("Kept changing while saving; nothing was overwritten, try again", "Постійно змінювалося під час збереження; нічого не перезаписано, спробуйте ще раз"));
+}
+// Replace the design of all pages. Journal mode: one CAS write; the replaced design stays an earlier event (S-M2 closed).
+// owner_kv mode (journal not installed): the replaced one is kept in uvt.global.history (append-only, never cut); every
+// writer (editor autosave, approval, cabinet rollback and restore) goes through here (audit R2B-FINISH A-M2..A-M4).
 // `ownLast`: what this caller itself wrote last; that value is not kept again (no copy per autosave).
-// LIMIT: owner_kv has no compare-and-set, so two writers in the same instant can still lose one history entry or design.
-// The entry is read back and re-appended if a parallel writer dropped it, which narrows but does not close that window;
-// the closing fix is the yuvi-history journal (CAS per stream), not deployed.
+// LIMIT of the owner_kv mode only: no compare-and-set, so two writers in the same instant can still lose one history
+// entry or design; the entry is read back and re-appended if a parallel writer dropped it (narrows, does not close).
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export async function replaceGlobal(next, reason, ownLast) {
+  if (await journalMode() === "journal") { await updateKV("uvt.global", cur => same(cur, next) ? undefined : next, reason); return; }
   for (let attempt = 0; attempt < 4; attempt++) {
     const cur = await ownerKV.get("uvt.global");
     if (cur && !same(cur, next) && !(ownLast && same(cur, ownLast))) {
