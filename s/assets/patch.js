@@ -158,3 +158,14 @@ export function parseCommand(text, sel, spec) {
   const where = !target ? (ops.length ? "page" : "") : target.scope === "el" ? `${target.c.type} “${target.c.id}”` : target.scope === "page" ? `all ${target.type}s on this page` : `all ${target.type}s on all pages`;
   return { ops, understood: said.length ? `${said.join(", ")}${where ? " — " + where : ""}` : "", needsTarget: !target && !ops.length && !!(color || px), refused, reason };
 }
+
+// Old stored global designs may hold values the current rules refuse (gold accent, blue headings). Used by the editor on
+// load and by the cabinet before restoring a kept design (audit R2B-FINISH A-L3), so refused values are never written back.
+export function cleanGlobal(g) {
+  const out = { tokens: {}, typeStyles: {} }; g = g || {};
+  for (const [k, v] of Object.entries(g.tokens || {})) { try { applyGlobal(out, [{ op: "token", key: k, value: v }]); out.tokens[k] = v; } catch {} }
+  for (const [ty, st] of Object.entries(g.typeStyles || {})) for (const [k, v] of Object.entries(st || {})) {
+    try { applyGlobal({ tokens: {}, typeStyles: {} }, [{ op: "typeStyle", type: ty, key: k, value: v }]); (out.typeStyles[ty] = out.typeStyles[ty] || {})[k] = v; } catch {}
+  }
+  return out;
+}

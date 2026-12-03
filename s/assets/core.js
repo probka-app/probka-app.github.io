@@ -73,6 +73,30 @@ export const ownerKV = {
   async get(key) { const c = await sb(); const { data, error } = await c.rpc("owner_kv_get", { p_key: key }); if (error) throw error; return data; },
   async set(key, value) { const c = await sb(); const { error } = await c.rpc("owner_kv_set", { p_key: key, p_value: value }); if (error) throw error; },
 };
+// Replace the design of all pages, keeping the replaced one in uvt.global.history (append-only, never cut). Every writer
+// (editor autosave, approval, cabinet rollback and restore) goes through here (audit R2B-FINISH A-M2..A-M4).
+// `ownLast`: what this caller itself wrote last; that value is not kept again (no copy per autosave).
+// LIMIT: owner_kv has no compare-and-set, so two writers in the same instant can still lose one history entry or design.
+// The entry is read back and re-appended if a parallel writer dropped it, which narrows but does not close that window;
+// the closing fix is the yuvi-history journal (CAS per stream), not deployed.
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+export async function replaceGlobal(next, reason, ownLast) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const cur = await ownerKV.get("uvt.global");
+    if (cur && !same(cur, next) && !(ownLast && same(cur, ownLast))) {
+      const entry = { at: new Date().toISOString(), id: Math.random().toString(36).slice(2, 10), reason, global: cur };
+      for (let i = 0; i < 3; i++) {
+        const hist = (await ownerKV.get("uvt.global.history")) || [];
+        if (hist.some(x => x.id === entry.id)) break;
+        hist.push(entry); await ownerKV.set("uvt.global.history", hist);
+      }
+      if (!((await ownerKV.get("uvt.global.history")) || []).some(x => x.id === entry.id)) throw new Error("design history could not be written; the design was not changed");
+    }
+    if (!same(await ownerKV.get("uvt.global"), cur)) continue;     // someone wrote the design meanwhile: keep that one too
+    await ownerKV.set("uvt.global", next); return;
+  }
+  throw new Error("the design kept changing while saving; nothing was overwritten, try again");
+}
 
 // ---------- PageSpec
 export const TYPES = ["hero", "section", "heading", "text", "button", "grid", "card", "image", "tool", "footer"];

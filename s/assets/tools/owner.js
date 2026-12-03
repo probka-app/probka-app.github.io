@@ -1,6 +1,7 @@
 // Owner cabinet (private). Everything here reads/writes the existing owner-only store (owner_kv RPCs, server checks is_owner()).
 // Nothing private is shipped in this public file: private content lives in the owner's database rows.
-import { h, t, L, BASE, auth, ownerKV, download, svg, contrastAudit, mergeGlobal, MIN_CONTRAST } from "../core.js";
+import { h, t, L, BASE, auth, ownerKV, download, svg, contrastAudit, mergeGlobal, MIN_CONTRAST, replaceGlobal } from "../core.js";
+import { cleanGlobal } from "../patch.js";
 import { itemCard, badge, STATUS } from "./catalog.js";
 import { run, TESTS } from "./selftest.js";
 
@@ -73,9 +74,8 @@ async function versionsTab(box) {
         h("td", {}, v.v !== rec.approved ? h("button", { class: "btn", onclick: async e => {
           const bad = await rollbackAudit(p, v); if (bad) { e.target.closest(".tool").append(h("p", { class: "note res warn", role: "status" }, svg("info"), " ", bad)); return; }
           if (v.global) {                                                     // keep the replaced global design (audit MEDIUM-4): append-only snapshots
-            const cur = await ownerKV.get("uvt.global"); const hist = (await ownerKV.get("uvt.global.history")) || [];
-            if (cur && JSON.stringify(cur) !== JSON.stringify(v.global)) { hist.push({ at: new Date().toISOString(), reason: `before rollback of ${p} to v${v.v}`, global: cur }); await ownerKV.set("uvt.global.history", hist); }
-            await ownerKV.set("uvt.global", v.global);
+            try { await replaceGlobal(cleanGlobal(v.global), `before rollback of ${p} to v${v.v}`); }
+            catch (err) { e.target.closest(".tool").append(h("p", { class: "note res bad", role: "status" }, svg("x"), " ", L("Not rolled back: ", "Не повернуто: ") + (err.message || err))); return; }
           }
           set({ approved: v.v, draft: null }); } }, L("Roll back to this", "Повернути цю") + (v.global ? L(" (incl. design of all pages)", " (разом із дизайном усіх сторінок)") : "")) : null,
           h("button", { class: "btn", onclick: () => download(new Blob([JSON.stringify(v.spec, null, 1)], { type: "application/json" }), `${p}.json`) }, L("Export", "Експорт")))))) : null,
@@ -100,11 +100,10 @@ async function globalSection(refresh) {
   if (hist.length) out.append(h("div", {}, hist.map((x, i) => [x, i]).reverse().map(([x, i]) => h("div", { style: "border-top:1px solid var(--line,#292929);padding:8px 0;overflow-wrap:anywhere" },
     h("p", { class: "note", style: "margin:0" }, when(x.at) + " · " + (x.reason || "")), h("p", { style: "margin:4px 0" }, gText(x.global)),
     h("div", {}, h("button", { class: "btn", "data-restore-global": String(i), onclick: async e => {
-      const bad = await rollbackAudit(null, { global: x.global });
+      const g = cleanGlobal(x.global), bad = await rollbackAudit(null, { global: g });          // A-L3: refused values are not restored
       if (bad) { e.target.closest(".tool").append(h("p", { class: "note res warn", role: "status" }, svg("info"), " ", bad)); return; }
-      const now = await ownerKV.get("uvt.global"), all = (await ownerKV.get("uvt.global.history")) || [];   // re-read before writing
-      if (now && JSON.stringify(now) !== JSON.stringify(x.global)) all.push({ at: new Date().toISOString(), reason: `before restoring the design of ${x.at}`, global: now });
-      await ownerKV.set("uvt.global.history", all); await ownerKV.set("uvt.global", x.global); refresh();
+      try { await replaceGlobal(g, `before restoring the design of ${x.at}`); refresh(); }
+      catch (err) { e.target.closest(".tool").append(h("p", { class: "note res bad", role: "status" }, svg("x"), " ", L("Not restored: ", "Не відновлено: ") + (err.message || err))); }
     } }, L("Restore", "Відновити")))))));
   return out;
 }

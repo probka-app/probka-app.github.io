@@ -1,7 +1,7 @@
 // Owner design editor. Loaded only when the server says the signed-in user is the owner (rpc is_owner).
 // It edits the same PageSpec the site renders; every change is a validated patch (patch.js). No code can be injected.
-import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, PALETTE, STYLE_COLORS, TEXT_ROLE, BG_ROLE, svg, contrastAudit, MIN_CONTRAST, TYPES, validStyle } from "./core.js";
-import { clone, applyPatch, applyGlobal, parseCommand, countType, TEXT_PROPS, LINK_PROPS, ADDABLE, CONTAINERS } from "./patch.js";
+import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, PALETTE, STYLE_COLORS, TEXT_ROLE, BG_ROLE, svg, contrastAudit, MIN_CONTRAST, TYPES, validStyle, safeHref, replaceGlobal } from "./core.js";
+import { clone, applyPatch, applyGlobal, parseCommand, countType, TEXT_PROPS, LINK_PROPS, ADDABLE, CONTAINERS, cleanGlobal } from "./patch.js";
 
 const PAGES = ["home", "tools", "photo", "audio", "thumbnail", "motion", "catalog", "gallery", "account", "owner"];
 const DEVICES = [["390", 390], ["820", 820], ["1280", 1280]];   // preview widths, px
@@ -12,14 +12,6 @@ let S = null;
 
 // Old stored global designs may hold values the current rules refuse (gold accent, blue headings): drop them on load,
 // so they are neither shown in the panel nor written back by an unrelated global edit (old versions keep them as history).
-function cleanGlobal(g) {
-  const out = { tokens: {}, typeStyles: {} }; g = g || {};
-  for (const [k, v] of Object.entries(g.tokens || {})) { try { applyGlobal(out, [{ op: "token", key: k, value: v }]); out.tokens[k] = v; } catch {} }
-  for (const [ty, st] of Object.entries(g.typeStyles || {})) for (const [k, v] of Object.entries(st || {})) {
-    try { applyGlobal({ tokens: {}, typeStyles: {} }, [{ op: "typeStyle", type: ty, key: k, value: v }]); (out.typeStyles[ty] = out.typeStyles[ty] || {})[k] = v; } catch {}
-  }
-  return out;
-}
 export function attach({ page, spec, global, source, root }) {
   S = { page, root, source, spec: clone(spec), global: cleanGlobal(global), base: null, sel: null, on: false,
     hist: [], fut: [], scope: "el", rec: null, saveT: 0, status: "", others: null, pending: null };
@@ -35,23 +27,43 @@ export function attach({ page, spec, global, source, root }) {
 }
 
 // ---------- local draft backup (PILOT-001-R2): written on every change, offered back if the server save never finished
-const sanitize = spec => {                       // only known types and allowed styles survive; nothing is executed
-  const walk = l => (Array.isArray(l) ? l : []).filter(c => c && TYPES.includes(c.type) && typeof c.id === "string").map(c => {
-    const o = { id: c.id, type: c.type, props: (c.props && typeof c.props === "object") ? c.props : {} };
-    if (c.style) o.style = Object.fromEntries(Object.entries(c.style).filter(([k, v]) => validStyle(k, v, c.type)));
-    if (c.children) o.children = walk(c.children);
-    return o; });
-  return { ...spec, components: walk(spec.components) };
+// A restored local draft passes the same rules as an editor change (audit R2B-FINISH A-L2): only known types, editable
+// props (texts <= 500 chars per language, safe links), allowed styles, unique ids, no new keys. A tool component keeps an
+// action only if the account's spec of this page already has a tool with that action: the editor cannot create one.
+const sanitize = (spec, server) => {
+  const actions = new Set(); const seen = new Set();
+  const scan = l => (l || []).forEach(c => { if (c?.type === "tool" && c.props?.action) actions.add(c.props.action); scan(c?.children); }); scan(server?.components);
+  const txt = v => typeof v === "string" ? (v.length <= 500 ? v : null)
+    : (v && typeof v === "object") ? Object.fromEntries(["en", "uk"].filter(k => typeof v[k] === "string" && v[k].length <= 500).map(k => [k, v[k]])) : null;
+  const keep = c => { if (!(c && TYPES.includes(c.type) && typeof c.id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(c.id)) || seen.has(c.id)) return false; seen.add(c.id); return true; };
+  const walk = l => (Array.isArray(l) ? l : []).filter(keep).map(c => {
+    const src = (c.props && typeof c.props === "object") ? c.props : {}, props = {};
+    for (const k of TEXT_PROPS[c.type] || []) { const v = txt(src[k]); if (v != null) props[k] = v; }
+    for (const k of LINK_PROPS[c.type] || []) if (typeof src[k] === "string" && safeHref(src[k]) === src[k]) props[k] = src[k];
+    if (c.type === "button" && src.variant === "primary") props.variant = "primary";
+    if (c.type === "tool" && actions.has(src.action)) props.action = src.action;
+    const o = { id: c.id, type: c.type, props };
+    if (c.style && typeof c.style === "object") o.style = Object.fromEntries(Object.entries(c.style).filter(([k, v]) => STYLE_KEYS[k] && validStyle(k, v, c.type)));
+    if (CONTAINERS.includes(c.type) || c.type === "section") o.children = walk(c.children);
+    return o; }).filter(c => c.type !== "tool" || c.props.action);
+  const base = (server && typeof server === "object") ? server : {};
+  return { ...base, components: walk(spec.components) };       // top-level keys come from the account's spec, never from local storage
 };
 async function offerLocalDraft() {
   const meta = store.get("ys.draft.meta." + S.page), local = store.get("ys.draft." + S.page);
   if (!meta || meta.saved || !local?.components) return;
-  let server; try { const r = await loadRec(); server = r.draft || S.spec; } catch { return; }    // decide only against what the server really has
+  let server, rec; try { rec = await loadRec(); server = rec.draft || S.spec; } catch { return; }    // decide only against what the server really has
   if (JSON.stringify(local) === JSON.stringify(server)) { store.set("ys.draft.meta." + S.page, { ...meta, saved: true }); return; }
+  // audit R2B-FINISH A-M1: an account draft saved AFTER this local copy (e.g. on another device) is never overwritten by it.
+  // The local copy stays in this browser under ys.draft.superseded.<page>; nothing is deleted.
+  if (rec.draftAt && meta.at && Date.parse(rec.draftAt) >= Date.parse(meta.at)) {
+    store.set("ys.draft.superseded." + S.page, { at: meta.at, spec: local, global: meta.global || null });
+    store.set("ys.draft.meta." + S.page, { ...meta, saved: true, superseded_by: rec.draftAt }); return;
+  }
   const box = h("div", { class: "ed-restore note res warn", role: "status", style: "position:fixed;left:12px;right:12px;bottom:72px;z-index:60;background:var(--surface,#101010);padding:12px;border-radius:12px" },
     svg("info"), " ", L(`A local draft from ${new Date(meta.at).toLocaleString()} was not saved to your account.`, `Локальну чернетку від ${new Date(meta.at).toLocaleString()} не було збережено у ваш акаунт.`), " ",
     h("button", { class: "btn primary", "data-restore": "yes", onclick: async () => {
-      const spec = sanitize(local), g = meta.global ? cleanGlobal(meta.global) : S.global;
+      const spec = sanitize(local, server), g = meta.global ? cleanGlobal(meta.global) : S.global;
       const bad = await auditChange(spec, g, !!meta.global, "edit");
       if (bad) { box.replaceChildren(svg("info"), " ", bad); return; }
       commit(spec, g, "restore local draft"); box.remove();
@@ -147,21 +159,21 @@ async function auditChange(spec, global, allPages, since = "edit") {
 let globalDirty = false;
 function scheduleSave(g) {
   globalDirty = globalDirty || g; store.set("ys.draft." + S.page, S.spec);
-  store.set("ys.draft.meta." + S.page, { at: new Date().toISOString(), saved: false, global: g ? S.global : null }); setStatus(L("Saving…", "Збереження…"));
+  store.set("ys.draft.meta." + S.page, { at: new Date().toISOString(), saved: false, global: globalDirty ? S.global : null });   // A-L1 setStatus(L("Saving…", "Збереження…"));
   clearTimeout(S.saveT); S.saveT = setTimeout(saveNow, 1000);
 }
 async function saveNow() { S.saving = saveNow0(); return S.saving; }
+// Audit R2B-FINISH A-M2/A-M4: the design being replaced is kept on EVERY global write (autosave and approval alike) unless it
+// is exactly what this session itself wrote last; so a design written meanwhile by another tab, device or the cabinet is kept.
+async function writeGlobal(reason) {
+  const next = clone(S.global);
+  await replaceGlobal(next, reason, S.globalWritten); S.globalWritten = next;
+}
 async function saveNow0() {
   try {
     const rec = await loadRec(), spec = S.spec; rec.draft = spec; rec.draftAt = new Date().toISOString(); S.rec = rec;
     await ownerKV.set("uvt.page." + S.page, rec);
-    if (globalDirty) {
-      // keep the global design this editing session replaced (once per session, append-only) so it can be restored
-      if (!S.globalKept) { const cur = await ownerKV.get("uvt.global"); const hist = (await ownerKV.get("uvt.global.history")) || [];
-        if (cur && JSON.stringify(cur) !== JSON.stringify(S.global)) { hist.push({ at: new Date().toISOString(), reason: `before editing on page ${S.page}`, global: cur }); await ownerKV.set("uvt.global.history", hist); }
-        S.globalKept = true; }
-      await ownerKV.set("uvt.global", S.global); globalDirty = false;
-    }
+    if (globalDirty) { await writeGlobal(`before editing on page ${S.page}`); globalDirty = false; }
     if (S.spec === spec) store.set("ys.draft.meta." + S.page, { at: rec.draftAt, saved: true, global: null });
     S.source = "draft"; if (Date.now() - (S.warnAt || 0) > 8000) setStatus(L("Draft saved ", "Чернетку збережено ") + new Date().toLocaleTimeString().slice(0, 5));   // a fresh warning stays visible
   } catch (e) { setStatus("❌ " + L("Not saved: ", "Не збережено: ") + e.message); }
@@ -343,7 +355,7 @@ async function approve() {
   // re-create the draft after approval; on any earlier return the autosave stays scheduled and edits are kept (NEW-B)
   clearTimeout(S.saveT); try { await S.saving; } catch {}
   rec.versions = vs; rec.approved = v; rec.draft = null; S.rec = rec;                // all versions kept (was slice(-30))
-  try { await ownerKV.set("uvt.page." + S.page, rec); if (globalDirty) { await ownerKV.set("uvt.global", S.global); globalDirty = false; }
+  try { await ownerKV.set("uvt.page." + S.page, rec); if (globalDirty) { await writeGlobal(`before approving v${v} of page ${S.page}`); globalDirty = false; }
     S.base = display(); S.global0 = clone(S.global); S.source = "approved"; setStatus(L(`Approved v${v} (private). Public release goes through a release check.`, `Затверджено v${v} (приватно). Публічний випуск — через релізну перевірку.`)); }
   catch (e) { setStatus("❌ " + e.message); }
 }
