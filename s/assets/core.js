@@ -74,116 +74,306 @@ const kvRaw = {
   async set(key, value) { const c = await sb(); const { error } = await c.rpc("owner_kv_set", { p_key: key, p_value: value }); if (error) throw error; },
 };
 
-// ---------- design journal (PILOT-001-R3, audit S-M2)
-// Where the yuvi-history journal is installed (history_* RPCs; uvt-core packages/yuvi-history), the design of all pages
-// (uvt.global) and every page record (uvt.page.<p>) are written ONLY as journal events with compare-and-set per stream:
-//   design:global       kind "set" {value, reason}     (the design of all pages)
-//   design:page.<p>     kind "set" {value, reason}     (the page's versions/approved/draft record)
-// A write names the stream version it was based on (the version this tab last read). If another writer got in first,
-// the journal refuses it (status "conflict", the refused body is kept as a conflict draft) and the caller re-reads and
-// re-applies its change: no write is ever lost, and every earlier value stays in the journal (append-only).
-// owner_kv keeps only a PROJECTION (key "yhp.design.<…>", value + marker {stream, through_version, head_hash,
-// value_sha256}). A read checks the marker against history_head and refolds from the journal when it differs, so a
-// missing, stale or half-written projection is never shown as current; it is rewritten (best effort).
-// uvt.global.history is the journal itself in this mode (every replaced design is an earlier "set" event).
-// Mode: one history_head call per page load. "function not found" (PostgREST PGRST202 / 404) = journal not installed
-// = the owner_kv mode above, unchanged; any other error is thrown, never silently switched (no split brain).
-// Existing owner_kv values are imported once as a kind "import" event (with the old uvt.global.history) before the
-// first journal write, so nothing written before the switch is lost.
-export class Conflict extends Error { constructor(stream, actual) { super(L("Changed elsewhere meanwhile", "Змінено в іншому місці тим часом") + ` (${stream} v${actual})`); this.conflict = true; } }
+// ---------- design journal (PILOT-001-R4, R3-H1: atomic events + immutable objects; R3-L5/L6/L7)
+// Where the yuvi-history journal is installed (history_* RPCs; uvt-core packages/yuvi-history, unchanged SQL), the design
+// of all pages (uvt.global -> stream design:global) and every page record (uvt.page.<p> -> design:page.<p>) live ONLY in
+// the journal, as small ATOMIC events. Large values are IMMUTABLE objects addressed by their sha256.
+//   object      stream obj:<sha256>, version 1, kind "object": the canonical JSON bytes as the event's original
+//               (written once; a second writer sees it exists; reading re-checks the address)
+//   patch       {format: "record@2", ops, reason}: one compare-and-set event per user action. ops:
+//                 {op:"set", k, val}   a top-level field (approved, draft, draftAt, ...; design:global uses k "value")
+//                 {op:"del", k}
+//                 {op:"ver", entry}    a NEW version entry; existing versions are immutable and never removed
+//               val / entry fields are inline JSON when small, else {"yh$ref": sha256} of an object
+//   checkpoint  {format: "record@2", through, head, state}: the folded state through version `through` (hash `head`)
+//               as an object, written every CKPT events (best effort; any writer). Verifiable: verifyStream() refolds
+//               the whole stream and checks every checkpoint.
+//   set/import  the R3 format (whole value in one event); still folded, never written any more
+// Reading is BOUNDED: history_head (1 call); if this tab's state is behind, only the newer events; a cold read pages
+// back from the head to the nearest checkpoint (<= CKPT+1 events) and loads its state object; then only the objects
+// actually shown (the draft and the approved version) are fetched, each once per tab (immutable, cached by sha).
+// Writing sends only the change, and the new state is folded locally from the base the caller read (no re-read).
+// R3-L5: the CAS base is the version THIS operation read (passed explicitly), never a tab-global value.
+// R3-L6: a write is reported only as committed (ok), conflict, or pending (the reply was lost; confirm() re-sends the
+//        same request with the same idempotency key and learns the real outcome). Work after a commit cannot fail it.
+// R3-L7: only PostgREST "function not found" (PGRST202) selects the owner_kv mode; every other error is thrown.
+// Existing owner_kv values are imported once (as ops, so a big legacy value is an object) before the first write.
+export class Conflict extends Error { constructor(stream, actual) { super(L("Changed elsewhere meanwhile", "Змінено в іншому місці тим часом") + ` (${stream} v${actual})`); this.conflict = true; this.actual = actual; } }
+export class Pending extends Error {
+  constructor(stream, req) { super(L("Not confirmed yet: the connection was lost after sending. Nothing is lost; check again.", "Ще не підтверджено: зв'язок обірвався після надсилання. Нічого не втрачено; перевірте ще раз.") + ` (${stream})`); this.pending = true; this.req = req; }
+  confirm() { return send(this.req); }                                  // same request, same key: committed, conflict or pending again
+}
 const JSTREAM = key => key === "uvt.global" ? "design:global" : key.startsWith("uvt.page.") ? "design:page." + key.slice(9) : null;
-const seen = {};                                                       // stream -> version this tab last read
+const CKPT = 64, INLINE_MAX = 1024, REF = "yh$ref", ZERO = "0".repeat(64);
+export const journalStats = { rpc: 0, up: 0, down: 0, objects_put: 0, objects_get: 0, events_read: 0, checkpoints: 0 };
 let modeP = null;
-const rpc = async (fn, args) => { const c = await sb(); const { data, error } = await c.rpc(fn, args); if (error) throw Object.assign(new Error(error.message || fn), { code: error.code }); return data; };
+const rpc = async (fn, args) => {
+  const c = await sb(); journalStats.rpc++; journalStats.up += JSON.stringify(args).length;
+  const { data, error } = await c.rpc(fn, args);
+  if (error) throw Object.assign(new Error(error.message || fn), { code: error.code, transport: !error.code || /^(PGRST5|08|57P)/.test(String(error.code)) });
+  journalStats.down += data == null ? 0 : JSON.stringify(data).length; return data;
+};
 export function journalMode() {
   if (!modeP) modeP = rpc("history_head", { p_stream: "design:global" }).then(() => "journal",
-    e => { if (e.code === "PGRST202" || /404|not find|does not exist/i.test(e.message)) return "kv"; modeP = null; throw e; });
+    e => { modeP = null; if (e.code === "PGRST202") return "kv"; throw e; });          // R3-L7: nothing else means "not installed"
   return modeP;
 }
-const sha256hex = async s => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, "0")).join("");
+const enc8 = s => new TextEncoder().encode(s);
+const hex = b => [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+const sha256hex = async s => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", typeof s === "string" ? enc8(s) : s)));
 const canon = x => JSON.stringify(x, (k, v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : 1)) : v);
-async function jEvents(stream, after = 0) {
-  const out = [];
-  for (;;) { const rows = (await rpc("history_stream_after", { p_stream: stream, p_after_version: after, p_limit: 1000 })) || []; out.push(...rows); if (rows.length < 1000) return out; after = rows[rows.length - 1].version; }
-}
-function fold(stream, events) {                                        // register@1: value = last set/import
-  const st = { value: null, history: [], through: 0, head: "0".repeat(64) };
-  for (const e of events) {
-    if (e.version !== st.through + 1 || e.prev_hash !== st.head) throw new Error(stream + ": journal gap at v" + e.version);
-    if (e.kind === "set" || e.kind === "import") { st.history.push({ v: e.version, at: e.at, reason: e.body?.reason || e.kind, value: e.body?.value ?? null, kind: e.kind }); st.value = e.body?.value ?? null; }
-    st.through = e.version; st.head = e.hash;
+const clone = x => x == null ? x : JSON.parse(JSON.stringify(x));
+const isRef = v => v && typeof v === "object" && !Array.isArray(v) && typeof v[REF] === "string" && Object.keys(v).length === 1;
+
+// ---- immutable objects
+const objCache = new Map();                                             // sha -> value; safe to cache: content-addressed
+async function putObj(value) {
+  const text = canon(value), sha = await sha256hex(text);
+  if (objCache.has(sha)) return sha;
+  const s = "obj:" + sha, head = await rpc("history_head", { p_stream: s });
+  if (head.version === 0) {
+    const r = await send({ stream: s, expected: 0, kind: "object", body: { sha256: sha, bytes: enc8(text).length }, key: "obj-" + sha,
+      original: "\\x" + hex(enc8(text)), mime: "application/json" });
+    if (r.status !== "ok" && !(r.status === "conflict" && r.actual_version === 1)) throw new Error("object " + sha + " not stored");
+    journalStats.objects_put++;
   }
-  return st;
+  objCache.set(sha, JSON.parse(text)); return sha;
 }
-const PKEY = stream => "yhp." + stream.replace(":", ".");
-async function project(stream, st) {                                  // best effort; the journal is the truth
-  const v = { value: st.value, _projection: { format: "yh-projection/register@1", stream, through_version: st.through, head_hash: st.head } };
-  v._projection.value_sha256 = await sha256hex(canon({ value: st.value }));
-  try { await kvRaw.set(PKEY(stream), v); return true; } catch { return false; }
+async function getObj(sha) {
+  if (objCache.has(sha)) return objCache.get(sha);
+  const o = await rpc("history_original", { p_sha256: sha }); journalStats.objects_get++;
+  const bytes = Uint8Array.from(atob(o.content_b64), c => c.charCodeAt(0));
+  if (await sha256hex(bytes) !== sha) throw new Error("object " + sha + ": content does not match its address");
+  const v = JSON.parse(new TextDecoder().decode(bytes)); objCache.set(sha, v); return v;
 }
-async function jRead(stream, full = false) {
-  const head = await rpc("history_head", { p_stream: stream });
-  const cur = full ? null : await kvRaw.get(PKEY(stream)).catch(() => null), m = cur?._projection;
-  if (!full && m && m.stream === stream && m.through_version === head.version && m.head_hash === head.hash && m.value_sha256 === await sha256hex(canon({ value: cur.value }))) {
-    seen[stream] = head.version; return { value: cur.value, version: head.version, projected: "current" };
-  }
-  const st = fold(stream, await jEvents(stream));
-  if (st.through !== head.version) throw new Error(stream + ": journal changed while reading, try again");
-  seen[stream] = st.through;
-  return { value: st.value, version: st.through, history: st.history, projected: (await project(stream, st)) ? "repaired" : "stale" };
-}
-async function jAppend(stream, expected, kind, body) {
-  const key = "ys-" + crypto.randomUUID();                             // the SAME key on every retry: a lost reply is replayed, not doubled
-  let r, last;
+const encVal = async v => v === undefined ? null : (v === null || canon(v).length <= INLINE_MAX ? v : { [REF]: await putObj(v) });
+const decVal = async v => isRef(v) ? clone(await getObj(v[REF])) : clone(v);
+const encKey = async v => v === undefined ? "u" : v === null || canon(v).length <= INLINE_MAX ? "i" + canon(v) : "r" + await sha256hex(canon(v));
+const keyOf = v => v === undefined ? "u" : isRef(v) ? "r" + v[REF] : "i" + canon(v);
+
+// ---- send: one append, retried with the SAME idempotency key on transport errors (a lost reply is replayed, not doubled)
+async function send(req) {
+  let last;
   for (let i = 0; i < 3; i++) {
-    try { r = await rpc("history_append", { p_stream: stream, p_expected_version: expected, p_kind: kind, p_body: body, p_idem_key: key }); break; }
-    catch (e) { last = e; if (e.code && !/^(PGRST5|08|57P)/.test(String(e.code))) throw e; await new Promise(ok => setTimeout(ok, 300 * (i + 1))); }
+    try {
+      const a = { p_stream: req.stream, p_expected_version: req.expected, p_kind: req.kind, p_body: req.body, p_idem_key: req.key };
+      if (req.original) Object.assign(a, { p_original: req.original, p_mime: req.mime });
+      return await rpc("history_append", a);
+    } catch (e) { last = e; if (!e.transport) throw e; await new Promise(ok => setTimeout(ok, 300 * (i + 1))); }
   }
-  if (!r) throw last;
-  if (r.status === "conflict") { delete seen[stream]; throw new Conflict(stream, r.actual_version); }
-  seen[stream] = r.version;
-  project(stream, fold(stream, await jEvents(stream))).catch(() => {});   // reconcile repairs it if this step is lost
-  return r;
+  throw new Pending(req.stream, req);
 }
-async function jSet(key, value, reason) {
-  const stream = JSTREAM(key);
-  if (!(stream in seen)) await jRead(stream);
-  let base = seen[stream];
-  if (base === 0) {                                                    // first journal write: import what owner_kv holds
-    const legacy = await kvRaw.get(key);
-    const lh = key === "uvt.global" ? await kvRaw.get("uvt.global.history") : undefined;
-    if (legacy != null || lh != null) { await jAppend(stream, 0, "import", { value: legacy ?? null, legacy_history: lh ?? null, reason: "import from owner_kv " + key }); base = 1; }
+
+// ---- fold (state: {fields: {k: val}, versions: [entry], sets, legacy_n, through, head, ckpt})
+const empty = () => ({ fields: {}, versions: [], sets: 0, legacy_n: 0, through: 0, head: ZERO, ckpt: 0 });
+function apply(st, e, stream) {
+  if (e.version !== st.through + 1 || e.prev_hash !== st.head) throw new Error(stream + ": journal gap at v" + e.version);
+  const b = e.body || {};
+  if (e.kind === "patch") {
+    for (const o of b.ops || []) {
+      if (o.op === "set") { st.fields[o.k] = o.val; if (o.k === "value") st.sets++; }
+      else if (o.op === "del") delete st.fields[o.k];
+      else if (o.op === "ver") { if (st.versions.some(x => x.v === o.entry.v)) throw new Error(stream + ": version v" + o.entry.v + " written twice at event " + e.version); st.versions.push(o.entry); }
+      else throw new Error(stream + ": unknown op " + o.op);
+    }
+    if (b.legacy_n) st.legacy_n = b.legacy_n;
+  } else if (e.kind === "set" || e.kind === "import") {                // R3 format: the whole value inline
+    const v = b.value ?? null;
+    if (stream === "design:global") { st.fields.value = v; st.sets++; if (Array.isArray(b.legacy_history)) { st.fields.legacy_history = b.legacy_history; st.legacy_n = b.legacy_history.length; } }
+    else { const { versions, ...rest } = v || {}; st.fields = rest; st.versions = versions || []; }
+  } else if (e.kind === "checkpoint") st.ckpt = e.version;
+  st.through = e.version; st.head = e.hash; return st;
+}
+const snapshot = st => ({ fields: st.fields, versions: st.versions, sets: st.sets, legacy_n: st.legacy_n, through: st.through, head: st.head });
+
+// ---- read: bounded, incremental
+const cache = {};                                                       // stream -> folded state (this tab)
+async function eventsAfter(stream, after) {
+  const out = [];
+  for (;;) { const rows = (await rpc("history_stream_after", { p_stream: stream, p_after_version: after, p_limit: 1000 })) || [];
+    journalStats.events_read += rows.length; out.push(...rows); if (rows.length < 1000) return out; after = rows[rows.length - 1].version; }
+}
+async function coldLoad(stream, head) {
+  const back = [];                                                      // newest first, until the nearest checkpoint
+  let before = head.version + 1, lim = CKPT + 2;                       // a checkpoint is normally within the last CKPT+1 events
+  while (before > 1) {
+    const rows = (await rpc("history_page", { p_stream: stream, p_before_version: before, p_limit: lim })) || []; lim = 200;
+    journalStats.events_read += rows.length; if (!rows.length) break;
+    for (const e of rows) {
+      back.push(e);
+      if (e.kind === "checkpoint" && e.body?.state) {
+        const s = await getObj(e.body.state);
+        if (s.through !== e.version - 1 || s.head !== e.prev_hash || e.body.through !== s.through || e.body.head !== s.head) throw new Error(stream + ": checkpoint v" + e.version + " does not match its chain position");
+        let st = { ...clone(s), ckpt: 0 }; for (const x of back.reverse()) st = apply(st, x, stream); return st;
+      }
+    }
+    before = rows[rows.length - 1].version;
   }
-  return jAppend(stream, base, "set", { value, reason: String(reason || "edit").slice(0, 300) });
+  let st = empty(); for (const x of back.reverse()) st = apply(st, x, stream); return st;
+}
+async function load(stream, full = false) {
+  for (let i = 0; i < 3; i++) {
+    const head = await rpc("history_head", { p_stream: stream });
+    let st = !full && cache[stream] && cache[stream].through <= head.version ? clone(cache[stream]) : null;
+    if (st && st.through === head.version && st.head !== head.hash) st = null;          // not the history this tab saw
+    if (st && st.through < head.version) {
+      try { for (const e of await eventsAfter(stream, st.through)) apply(st, e, stream); } catch { st = null; }
+    }
+    if (!st) {
+      st = full ? empty() : await coldLoad(stream, head);
+      if (st.through < head.version) for (const e of await eventsAfter(stream, st.through)) apply(st, e, stream);
+    }
+    if (st.through === head.version && st.head === head.hash) { if (!full) cache[stream] = st; return clone(st); }
+    delete cache[stream];                                               // head moved on meanwhile: read again
+  }
+  throw new Error(stream + ": journal changed while reading, try again");
+}
+// What callers see. design:global: the value. A page record: every field; versions with spec/global only for the
+// approved one (others carry spec_sha/global_sha and lazy: true; loadVersion() fetches one on demand).
+async function present(stream, st) {
+  if (stream === "design:global") return decVal(st.fields.value);
+  if (st.through === 0) return null;
+  const out = {};
+  for (const [k, v] of Object.entries(st.fields)) out[k] = await decVal(v);
+  out.versions = [];
+  for (const x of st.versions) out.versions.push(x.v === out.approved ? await decEntry(x) : lazyEntry(x));
+  return out;
+}
+async function decEntry(x) { const o = {}; for (const [k, v] of Object.entries(x)) o[k] = await decVal(v); return o; }
+function lazyEntry(x) { const o = { lazy: true }; for (const [k, v] of Object.entries(x)) if (isRef(v)) o[k + "_sha"] = v[REF]; else o[k] = clone(v); return o; }
+
+// ---- write: diff the caller's next value against the state it read, send only that
+async function diff(stream, st, next) {
+  const ops = [];
+  if (stream === "design:global") { if (await encKey(next) !== keyOf(st.fields.value)) ops.push({ op: "set", k: "value", val: await encVal(next) }); return ops; }
+  const { versions = [], ...rest } = next || {};
+  for (const k of new Set([...Object.keys(st.fields), ...Object.keys(rest)])) {
+    if (!(k in rest)) { ops.push({ op: "del", k }); continue; }
+    if (await encKey(rest[k]) !== keyOf(st.fields[k])) ops.push({ op: "set", k, val: await encVal(rest[k]) });
+  }
+  const have = new Map(st.versions.map(x => [x.v, x]));
+  for (const x of versions) {
+    const old = have.get(x.v); have.delete(x.v);
+    if (old) {
+      if (x.lazy) continue;                                             // as it was read: unchanged
+      for (const k of new Set([...Object.keys(old), ...Object.keys(x)])) if (await encKey(x[k]) !== keyOf(old[k])) throw new Error(`version v${x.v} is immutable (field ${k})`);
+      continue;
+    }
+    const entry = {}; for (const [k, v] of Object.entries(x)) if (k !== "lazy") entry[k] = await encVal(v);
+    ops.push({ op: "ver", entry });
+  }
+  if (have.size) throw new Error("versions are never removed: v" + [...have.keys()].join(", v"));
+  return ops;
+}
+async function commit(stream, base, ops, reason, extra) {
+  const body = { format: "record@2", ops, reason: String(reason || "edit").slice(0, 300), ...extra };
+  const r = await send({ stream, expected: base.through, kind: "patch", body, key: "ys-" + crypto.randomUUID() });
+  if (r.status === "conflict") { delete cache[stream]; throw new Conflict(stream, r.actual_version); }
+  const st = apply(clone(base), { version: r.version, prev_hash: base.head, hash: r.hash, kind: "patch", body }, stream);
+  cache[stream] = st;
+  if (st.through - Math.max(st.ckpt, 0) >= CKPT) checkpoint(stream, st).catch(() => {});   // best effort, never fails the write
+  return { status: "committed", version: r.version, replay: !!r.replay, state: st };
+}
+async function checkpoint(stream, st) {
+  const state = await putObj(snapshot(st));
+  const r = await send({ stream, expected: st.through, kind: "checkpoint", body: { format: "record@2", through: st.through, head: st.head, state }, key: "ck-" + stream + "-" + st.through + "-" + state.slice(0, 16) });
+  if (r.status === "ok") { journalStats.checkpoints++; if (cache[stream]?.through === st.through) apply(cache[stream], { version: r.version, prev_hash: st.head, hash: r.hash, kind: "checkpoint", body: {} }, stream); }
+}
+async function importLegacy(stream, key, st) {                           // first journal write: what owner_kv holds
+  const legacy = await kvRaw.get(key), lh = key === "uvt.global" ? await kvRaw.get("uvt.global.history") : undefined;
+  if (legacy == null && lh == null) return st;
+  const ops = stream === "design:global" ? [{ op: "set", k: "value", val: await encVal(legacy ?? null) }] : await diff(stream, empty(), legacy || {});
+  if (Array.isArray(lh)) ops.push({ op: "set", k: "legacy_history", val: await encVal(lh) });
+  return (await commit(stream, st, ops, "import from owner_kv " + key, Array.isArray(lh) ? { legacy_n: lh.length } : {})).state;
+}
+
+// ---- public API
+// read(key) -> {value, version, state}: the base for a compare-and-set write (R3-L5)
+export async function readKV(key) {
+  const stream = JSTREAM(key);
+  if (!stream || await journalMode() === "kv") return { value: await kvRaw.get(key), version: null, state: null };
+  const st = await load(stream);
+  return { value: st.through === 0 ? await kvRaw.get(key) : await present(stream, st), version: st.through, state: st };
+}
+// write(key, next, reason, base): compare-and-set against base.version (the version the caller read)
+export async function writeKV(key, next, reason, base) {
+  const stream = JSTREAM(key);
+  if (!stream || await journalMode() === "kv") return kvRaw.set(key, next);
+  let st = base?.state || await load(stream);
+  if (st.through === 0) st = await importLegacy(stream, key, st);
+  const ops = await diff(stream, st, next);
+  if (!ops.length) return { status: "unchanged", version: st.through };
+  return commit(stream, st, ops, reason);
 }
 export const ownerKV = {
   async get(key) {
-    const stream = JSTREAM(key);
-    if (key === "uvt.global.history" && await journalMode() === "journal") {
-      const r = await jRead("design:global", true);
-      return r.history.slice(0, -1).map(x => ({ at: x.at, id: "v" + x.v, reason: x.reason, global: x.value, v: x.v }));
-    }
-    if (!stream || await journalMode() === "kv") return kvRaw.get(key);
-    const r = await jRead(stream);
-    if (r.version === 0) return kvRaw.get(key);                       // nothing in the journal yet: the owner_kv value
-    return r.value;
+    if (key === "uvt.global.history" && await journalMode() === "journal") return (await designHistory({ limit: 50 })).items.reverse();   // oldest first, as in owner_kv; the latest 50 (designHistory pages further)
+    return (await readKV(key)).value;
   },
   async set(key, value, reason) {
-    const stream = JSTREAM(key);
     if (key === "uvt.global.history" && await journalMode() === "journal") return;   // the journal is the history
-    if (!stream || await journalMode() === "kv") return kvRaw.set(key, value);
-    return jSet(key, value, reason);
+    return writeKV(key, value, reason);                                 // CAS against a fresh read
   },
 };
 // Read-modify-write with retry on conflict. `fn(current)` returns the new value (or undefined: nothing to write).
-export async function updateKV(key, fn, reason, tries = 5) {
+// Each attempt uses the version IT read as the CAS base (R3-L5). A Pending error is passed to the caller as is.
+export async function updateKV(key, fn, reason, tries = 8) {
   for (let i = 0; i < tries; i++) {
-    const cur = await ownerKV.get(key), next = await fn(cur);
-    if (next === undefined) return cur;
-    try { await ownerKV.set(key, next, reason); return next; } catch (e) { if (!e.conflict) throw e; }
+    const b = await readKV(key), next = await fn(b.value);
+    if (next === undefined) return b.value;
+    try { await writeKV(key, next, reason, b); return next; } catch (e) { if (!e.conflict) throw e; }
+    await new Promise(ok => setTimeout(ok, Math.random() * 150 * (i + 1)));   // jittered back-off: writers stop colliding in step
   }
   throw new Error(L("Kept changing while saving; nothing was overwritten, try again", "Постійно змінювалося під час збереження; нічого не перезаписано, спробуйте ще раз"));
 }
+// One version of a page with its spec/global (lazy entries are fetched here, one object each).
+export async function loadVersion(key, x) {
+  if (!x?.lazy) return x;
+  const o = {}; for (const [k, v] of Object.entries(x)) if (k === "lazy") continue; else if (k.endsWith("_sha")) o[k.slice(0, -4)] = clone(await getObj(v)); else o[k] = v;
+  return o;
+}
+// Earlier designs of all pages, newest first, a page at a time (bounded): {items: [{at, id, reason, global, v}], total, next}
+export async function designHistory({ limit = 20, before = null } = {}) {
+  if (await journalMode() !== "journal") { const all = (await kvRaw.get("uvt.global.history")) || []; return { items: all.slice().reverse(), total: all.length, next: null }; }
+  const st = await load("design:global"), total = Math.max(0, st.sets - 1) + st.legacy_n, items = [];
+  let b = before ?? st.through + 1, skipCurrent = before == null;
+  while (items.length < limit && b > 1) {
+    const rows = (await rpc("history_page", { p_stream: "design:global", p_before_version: b, p_limit: 200 })) || [];
+    journalStats.events_read += rows.length; if (!rows.length) break;
+    for (const e of rows) {
+      b = e.version;
+      const val = e.kind === "patch" ? (e.body.ops || []).filter(o => o.op === "set" && o.k === "value").slice(-1)[0]?.val : (e.kind === "set" || e.kind === "import") ? e.body.value : undefined;
+      if (val === undefined) continue;
+      if (skipCurrent) { skipCurrent = false; continue; }
+      items.push({ at: e.at, id: "v" + e.version, v: e.version, reason: e.body.reason || e.kind, global: await decVal(val) });
+      if (items.length >= limit) break;
+    }
+  }
+  if (items.length < limit && b <= 1 && st.legacy_n) {                 // then the owner_kv-era history, imported as one object
+    const lh = await decVal(st.fields.legacy_history) || [];
+    items.push(...lh.slice().reverse().slice(0, limit - items.length));
+  }
+  return { items, total, next: items.length >= limit && b > 1 ? b : null };
+}
+// Verification and recovery: refold the WHOLE stream from v1 (ignores checkpoints), check every checkpoint's state.
+export async function verifyStream(key) {
+  const stream = JSTREAM(key) || key, st = empty(), bad = []; let n = 0, latest = null;
+  for (const e of await eventsAfter(stream, 0)) {
+    if (e.kind === "checkpoint") { const want = await sha256hex(canon(snapshot(st))); latest = { version: e.version, ok: e.body.state === want }; if (!latest.ok) bad.push({ version: e.version, state: e.body.state, refolded: want }); }
+    apply(st, e, stream); n++;
+  }
+  const head = await rpc("history_head", { p_stream: stream }), chain = st.through === head.version && st.head === head.hash;
+  // ok: chain intact and every checkpoint right. latest_ok: what a cold read uses now is right (bad ones superseded)
+  return { ok: !bad.length && chain, chain, latest_checkpoint: latest, latest_ok: chain && (!latest || latest.ok), events: n, checkpoints_bad: bad, through: st.through, head: st.head };
+}
+// Recovery: refold from v1 and append a fresh, correct checkpoint at the head, so cold reads stop using a bad one.
+export async function repairStream(key) {
+  const stream = JSTREAM(key) || key, st = await load(stream, true);
+  await checkpoint(stream, st); delete cache[stream];
+  return { stream, through: st.through, verified: await verifyStream(key) };
+}
+// Forget this tab's folded state (the next read rebuilds it from the journal: checkpoint + newer events).
+export function forgetJournalCache() { for (const k of Object.keys(cache)) delete cache[k]; objCache.clear(); }
 // Replace the design of all pages. Journal mode: one CAS write; the replaced design stays an earlier event (S-M2 closed).
 // owner_kv mode (journal not installed): the replaced one is kept in uvt.global.history (append-only, never cut); every
 // writer (editor autosave, approval, cabinet rollback and restore) goes through here (audit R2B-FINISH A-M2..A-M4).

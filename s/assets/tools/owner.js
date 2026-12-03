@@ -1,6 +1,6 @@
 // Owner cabinet (private). Everything here reads/writes the existing owner-only store (owner_kv RPCs, server checks is_owner()).
 // Nothing private is shipped in this public file: private content lives in the owner's database rows.
-import { h, t, L, BASE, auth, ownerKV, updateKV, download, svg, contrastAudit, mergeGlobal, MIN_CONTRAST, replaceGlobal } from "../core.js";
+import { h, t, L, BASE, auth, ownerKV, updateKV, download, svg, contrastAudit, mergeGlobal, MIN_CONTRAST, replaceGlobal, loadVersion, designHistory } from "../core.js";
 import { cleanGlobal } from "../patch.js";
 import { itemCard, badge, STATUS } from "./catalog.js";
 import { run, TESTS } from "./selftest.js";
@@ -73,13 +73,15 @@ async function versionsTab(box) {
         : L("Public version only (no private versions yet).", "Лише публічна версія (приватних ще немає).")),
       vs.length ? h("table", { class: "table" }, vs.slice().reverse().map(v => h("tr", {}, h("td", {}, "v" + v.v + (v.v === rec.approved ? " ✓" : "")), h("td", {}, when(v.at)), h("td", {}, v.note || ""),
         h("td", {}, v.v !== rec.approved ? h("button", { class: "btn", onclick: async e => {
+          try { v = await loadVersion("uvt.page." + p, v); }                 // R3-H1: older versions are fetched on demand
+          catch (err) { e.target.closest(".tool").append(h("p", { class: "note res bad", role: "status" }, svg("x"), " ", L("Not rolled back: ", "Не повернуто: ") + (err.message || err))); return; }
           const bad = await rollbackAudit(p, v); if (bad) { e.target.closest(".tool").append(h("p", { class: "note res warn", role: "status" }, svg("info"), " ", bad)); return; }
           if (v.global) {                                                     // keep the replaced global design (audit MEDIUM-4): append-only snapshots
             try { await replaceGlobal(cleanGlobal(v.global), `before rollback of ${p} to v${v.v}`); }
             catch (err) { e.target.closest(".tool").append(h("p", { class: "note res bad", role: "status" }, svg("x"), " ", L("Not rolled back: ", "Не повернуто: ") + (err.message || err))); return; }
           }
-          set({ approved: v.v, draft: null }); } }, L("Roll back to this", "Повернути цю") + (v.global ? L(" (incl. design of all pages)", " (разом із дизайном усіх сторінок)") : "")) : null,
-          h("button", { class: "btn", onclick: () => download(new Blob([JSON.stringify(v.spec, null, 1)], { type: "application/json" }), `${p}.json`) }, L("Export", "Експорт")))))) : null,
+          set({ approved: v.v, draft: null }); } }, L("Roll back to this", "Повернути цю") + (v.global || v.global_sha ? L(" (incl. design of all pages)", " (разом із дизайном усіх сторінок)") : "")) : null,
+          h("button", { class: "btn", onclick: async () => download(new Blob([JSON.stringify((await loadVersion("uvt.page." + p, v)).spec, null, 1)], { type: "application/json" }), `${p}.json`) }, L("Export", "Експорт")))))) : null,
       h("div", { class: "c-row", style: "margin-top:6px" }, h("a", { class: "btn", style: "display:inline-flex;align-items:center", href: BASE + pagePath(p) }, L("Open page", "Відкрити сторінку")),
         rec?.draft ? h("button", { class: "btn", onclick: () => set({ draft: null }) }, L("Discard draft", "Скасувати чернетку")) : null)));
   }
@@ -91,21 +93,23 @@ async function versionsTab(box) {
 // Restoring one audits every page in both languages first and keeps the design it replaces, so a restore is reversible.
 const gText = g => { const tk = Object.entries(g?.tokens || {}).map(([k, v]) => `${k}=${v}`), ts = Object.entries(g?.typeStyles || {}).map(([k, v]) => `${k}{${Object.entries(v).map(([a, b]) => a + ":" + b).join(", ")}}`); return [...tk, ...ts].join(" · ") || L("default design", "стандартний дизайн"); };
 async function globalSection(refresh) {
-  let cur = null, hist = [], err = null;
-  try { cur = await ownerKV.get("uvt.global"); hist = (await ownerKV.get("uvt.global.history")) || []; } catch (e) { err = e.message; }
+  let cur = null, hist = [], total = 0, next = null, err = null;
+  // R3-H1: the history is read a page at a time (20 designs), never all at once
+  try { cur = await ownerKV.get("uvt.global"); ({ items: hist, total, next } = await designHistory({ limit: globalSection.more || 20 })); } catch (e) { err = e.message; }
   const out = h("div", { class: "tool", style: "margin-bottom:10px", "data-global-history": "" }, h("h3", { style: "margin:0 0 6px" }, L("Design of all pages", "Дизайн усіх сторінок")));
   if (err) { out.append(h("p", { class: "note res warn" }, svg("info"), " ", L("Could not read the global design: ", "Не вдалося прочитати глобальний дизайн: ") + err)); return out; }
   out.append(h("p", { class: "note" }, L("Now: ", "Зараз: ") + gText(cur)),
-    h("p", { class: "note" }, L(`Earlier designs kept: ${hist.length}.`, `Збережено попередніх дизайнів: ${hist.length}.`)));
+    h("p", { class: "note" }, L(`Earlier designs kept: ${total}.`, `Збережено попередніх дизайнів: ${total}.`) + (hist.length < total ? L(` Showing the latest ${hist.length}.`, ` Показано останні ${hist.length}.`) : "")));
   // stacked rows, not a table: long design descriptions must wrap on a 390 px phone (no horizontal scroll)
-  if (hist.length) out.append(h("div", {}, hist.map((x, i) => [x, i]).reverse().map(([x, i]) => h("div", { style: "border-top:1px solid var(--line,#292929);padding:8px 0;overflow-wrap:anywhere" },
+  if (hist.length) out.append(h("div", {}, hist.map((x, i) => [x, i]).map(([x, i]) => h("div", { style: "border-top:1px solid var(--line,#292929);padding:8px 0;overflow-wrap:anywhere" },
     h("p", { class: "note", style: "margin:0" }, when(x.at) + " · " + (x.reason || "")), h("p", { style: "margin:4px 0" }, gText(x.global)),
-    h("div", {}, h("button", { class: "btn", "data-restore-global": String(i), onclick: async e => {
+    h("div", {}, h("button", { class: "btn", "data-restore-global": String(total - 1 - i) /* chronological: 0 = oldest */, onclick: async e => {
       const g = cleanGlobal(x.global), bad = await rollbackAudit(null, { global: g });          // A-L3: refused values are not restored
       if (bad) { e.target.closest(".tool").append(h("p", { class: "note res warn", role: "status" }, svg("info"), " ", bad)); return; }
       try { await replaceGlobal(g, `before restoring the design of ${x.at}`); refresh(); }
       catch (err) { e.target.closest(".tool").append(h("p", { class: "note res bad", role: "status" }, svg("x"), " ", L("Not restored: ", "Не відновлено: ") + (err.message || err))); }
     } }, L("Restore", "Відновити")))))));
+  if (hist.length < total) out.append(h("button", { class: "btn", "data-more-history": "", onclick: () => { globalSection.more = (globalSection.more || 20) + 20; refresh(); } }, L("Show more", "Показати ще")));
   return out;
 }
 // Rolling back restores a page AND the global design saved with that version, so every page is audited first:
