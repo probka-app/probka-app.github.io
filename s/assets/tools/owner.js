@@ -80,7 +80,8 @@ async function versionsTab(box) {
             try { await replaceGlobal(cleanGlobal(v.global), `before rollback of ${p} to v${v.v}`); }
             catch (err) { e.target.closest(".tool").append(h("p", { class: "note res bad", role: "status" }, svg("x"), " ", L("Not rolled back: ", "Не повернуто: ") + (err.message || err))); return; }
           }
-          set({ approved: v.v, draft: null }); } }, L("Roll back to this", "Повернути цю") + (v.global || v.global_sha ? L(" (incl. design of all pages)", " (разом із дизайном усіх сторінок)") : "")) : null,
+          try { await set({ approved: v.v, draft: null }); }                 // R4 audit A4-L-7: a failed second write is shown, not swallowed
+          catch (err) { e.target.closest(".tool")?.append(h("p", { class: "note res bad", role: "status" }, svg("x"), " ", L("The design of all pages was restored, but the page version was not: ", "Дизайн усіх сторінок повернуто, але версію сторінки — ні: ") + (err.message || err) + L(". Try again.", ". Спробуйте ще раз."))); } } }, L("Roll back to this", "Повернути цю") + (v.global || v.global_sha ? L(" (incl. design of all pages)", " (разом із дизайном усіх сторінок)") : "")) : null,
           h("button", { class: "btn", onclick: async () => download(new Blob([JSON.stringify((await loadVersion("uvt.page." + p, v)).spec, null, 1)], { type: "application/json" }), `${p}.json`) }, L("Export", "Експорт")))))) : null,
       h("div", { class: "c-row", style: "margin-top:6px" }, h("a", { class: "btn", style: "display:inline-flex;align-items:center", href: BASE + pagePath(p) }, L("Open page", "Відкрити сторінку")),
         rec?.draft ? h("button", { class: "btn", onclick: () => set({ draft: null }) }, L("Discard draft", "Скасувати чернетку")) : null)));
