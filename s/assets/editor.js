@@ -190,7 +190,10 @@ async function saveNow0() {
     if (globalDirty) { await writeGlobal(`before editing on page ${S.page}`); globalDirty = false; }
     if (S.spec === spec) store.set("ys.draft.meta." + S.page, { at: rec.draftAt, saved: true, global: null });
     S.source = "draft"; if (Date.now() - (S.warnAt || 0) > 8000) setStatus(L("Draft saved ", "Чернетку збережено ") + new Date().toLocaleTimeString().slice(0, 5));   // a fresh warning stays visible
-  } catch (e) { setStatus("❌ " + L("Not saved: ", "Не збережено: ") + e.message); }
+  } catch (e) {
+    if (e.pending) { setStatus("⚠️ " + e.message); clearTimeout(S.saveT); S.saveT = setTimeout(() => saveNow(), 5000); return; }   // A4-L-8: asked again with a fresh read; never doubled
+    setStatus("❌ " + L("Not saved: ", "Не збережено: ") + e.message);
+  }
 }
 // Status line. Callers may prefix "⚠️ " (warning) or "❌ " (error); it is shown as a DS icon, never as an emoji.
 function setStatus(x) {
@@ -368,7 +371,7 @@ async function approve() {
   let v = 0; const spec = S.spec, global = S.global, hash = await specHash(spec), at = new Date().toISOString();
   // S-M2: the new version is computed from the record as it is NOW (re-read on a conflict), all versions kept
   const build = async cur => { const r = cur || { versions: [], approved: null, draft: null }, vs = [...(r.versions || [])];
-    const prev = vs.find(x => x.v === r.approved); v = vs.reduce((m, x) => Math.max(m, x.v), 0) + 1;
+    const prev = vs.find(x => x.v === r.approved); v = vs.reduce((m, x) => Math.max(m, x.v), r.vmax || 0) + 1;   // R5: vs may be only the newest page
     vs.push({ v, spec, global, at, note, base: prev ? await specHash(prev.spec) : "public", hash });
     return { ...r, versions: vs, approved: v, draft: null }; };
   try { rec = await updateKV("uvt.page." + S.page, build, `approve page ${S.page}`); S.rec = rec; if (globalDirty) { await writeGlobal(`before approving v${v} of page ${S.page}`); globalDirty = false; }

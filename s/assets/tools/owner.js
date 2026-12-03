@@ -1,6 +1,6 @@
 // Owner cabinet (private). Everything here reads/writes the existing owner-only store (owner_kv RPCs, server checks is_owner()).
 // Nothing private is shipped in this public file: private content lives in the owner's database rows.
-import { h, t, L, BASE, auth, ownerKV, updateKV, download, svg, contrastAudit, mergeGlobal, MIN_CONTRAST, replaceGlobal, loadVersion, designHistory } from "../core.js";
+import { h, t, L, BASE, auth, ownerKV, updateKV, download, svg, contrastAudit, mergeGlobal, MIN_CONTRAST, replaceGlobal, loadVersion, designHistory, versionsBefore, settle } from "../core.js";
 import { cleanGlobal } from "../patch.js";
 import { itemCard, badge, STATUS } from "./catalog.js";
 import { run, TESTS } from "./selftest.js";
@@ -60,6 +60,18 @@ async function requestsTab(box) {
   }
 }
 
+// R5 (A4-L-4): the newest page of versions; older ones a page at a time on request (only the objects that hold them).
+function versionTable(p, rec, list, row) {
+  const tb = h("table", { class: "table" }, list.map(row));
+  let next = rec.versions_next; if (next == null) return tb;
+  const shown = new Set(list.map(x => x.v));
+  const more = h("button", { class: "btn", style: "margin-top:6px", onclick: async () => {
+    more.disabled = true;
+    try { const r = await versionsBefore("uvt.page." + p, next); tb.append(...r.items.filter(x => !shown.has(x.v)).map(row)); next = r.next; if (next == null) more.remove(); else more.disabled = false; }
+    catch (e) { more.replaceWith(h("p", { class: "err" }, e.message)); }
+  } }, L("Older versions", "Старіші версії"));
+  return h("div", {}, tb, more);
+}
 async function versionsTab(box) {
   const rows = [];
   for (const p of PAGES) {
@@ -68,10 +80,15 @@ async function versionsTab(box) {
     // re-read right before writing (audit MEDIUM-5): never write back a record that another tab has changed since
     // S-M2: read-modify-write with compare-and-set where the journal is installed (re-read and re-apply on a conflict)
     const set = async (patch, why) => { await updateKV("uvt.page." + p, now => ({ ...(now || { versions: [] }), ...patch }), why || `cabinet change of page ${p}`); versionsTab(box); };
+    // R5 (A4-L-8): a write whose reply was lost is shown as "not confirmed yet" with a button that asks again (same request)
+    const failed = (el, prefix, err) => el?.append(h("p", { class: "note res " + (err?.pending ? "warn" : "bad"), role: "status" }, svg(err?.pending ? "info" : "x"), " ", prefix + (err.message || err),
+      err?.pending ? h("button", { class: "btn", style: "margin-left:8px", onclick: async ev => { ev.target.disabled = true;
+        try { const r = await settle(err); ev.target.closest("p").replaceChildren(r === "committed" ? L("Saved.", "Збережено.") : L("Changed elsewhere meanwhile; reopen and try again.", "Змінено в іншому місці; відкрийте ще раз і повторіть.")); if (r === "committed") versionsTab(box); }
+        catch (x) { ev.target.disabled = false; ev.target.closest("p").lastChild.before(" · " + (x.message || x) + " "); } } }, L("Check again", "Перевірити ще раз")) : null));
     rows.push(h("div", { class: "tool", style: "margin-bottom:10px" }, h("h3", { style: "margin:0 0 6px" }, p),
-      h("p", { class: "note" }, rec ? L(`Approved: v${rec.approved ?? "—"} · versions: ${vs.length} · draft: ${rec.draft ? "yes" : "no"}`, `Затверджено: v${rec.approved ?? "—"} · версій: ${vs.length} · чернетка: ${rec.draft ? "так" : "ні"}`)
+      h("p", { class: "note" }, rec ? L(`Approved: v${rec.approved ?? "—"} · versions: ${rec.versions_total ?? vs.length} · draft: ${rec.draft ? "yes" : "no"}`, `Затверджено: v${rec.approved ?? "—"} · версій: ${rec.versions_total ?? vs.length} · чернетка: ${rec.draft ? "так" : "ні"}`)
         : L("Public version only (no private versions yet).", "Лише публічна версія (приватних ще немає).")),
-      vs.length ? h("table", { class: "table" }, vs.slice().reverse().map(v => h("tr", {}, h("td", {}, "v" + v.v + (v.v === rec.approved ? " ✓" : "")), h("td", {}, when(v.at)), h("td", {}, v.note || ""),
+      vs.length ? versionTable(p, rec, vs.slice().reverse(), v => h("tr", {}, h("td", {}, "v" + v.v + (v.v === rec.approved ? " ✓" : "")), h("td", {}, when(v.at)), h("td", {}, v.note || ""),
         h("td", {}, v.v !== rec.approved ? h("button", { class: "btn", onclick: async e => {
           try { v = await loadVersion("uvt.page." + p, v); }                 // R3-H1: older versions are fetched on demand
           catch (err) { e.target.closest(".tool").append(h("p", { class: "note res bad", role: "status" }, svg("x"), " ", L("Not rolled back: ", "Не повернуто: ") + (err.message || err))); return; }
@@ -81,8 +98,8 @@ async function versionsTab(box) {
             catch (err) { e.target.closest(".tool").append(h("p", { class: "note res bad", role: "status" }, svg("x"), " ", L("Not rolled back: ", "Не повернуто: ") + (err.message || err))); return; }
           }
           try { await set({ approved: v.v, draft: null }); }                 // R4 audit A4-L-7: a failed second write is shown, not swallowed
-          catch (err) { e.target.closest(".tool")?.append(h("p", { class: "note res bad", role: "status" }, svg("x"), " ", L("The design of all pages was restored, but the page version was not: ", "Дизайн усіх сторінок повернуто, але версію сторінки — ні: ") + (err.message || err) + L(". Try again.", ". Спробуйте ще раз."))); } } }, L("Roll back to this", "Повернути цю") + (v.global || v.global_sha ? L(" (incl. design of all pages)", " (разом із дизайном усіх сторінок)") : "")) : null,
-          h("button", { class: "btn", onclick: async () => download(new Blob([JSON.stringify((await loadVersion("uvt.page." + p, v)).spec, null, 1)], { type: "application/json" }), `${p}.json`) }, L("Export", "Експорт")))))) : null,
+          catch (err) { failed(e.target.closest(".tool"), L("The design of all pages was restored, but the page version was not: ", "Дизайн усіх сторінок повернуто, але версію сторінки — ні: "), err); } } }, L("Roll back to this", "Повернути цю") + (v.global || v.global_sha ? L(" (incl. design of all pages)", " (разом із дизайном усіх сторінок)") : "")) : null,
+          h("button", { class: "btn", onclick: async () => download(new Blob([JSON.stringify((await loadVersion("uvt.page." + p, v)).spec, null, 1)], { type: "application/json" }), `${p}.json`) }, L("Export", "Експорт"))))) : null,
       h("div", { class: "c-row", style: "margin-top:6px" }, h("a", { class: "btn", style: "display:inline-flex;align-items:center", href: BASE + pagePath(p) }, L("Open page", "Відкрити сторінку")),
         rec?.draft ? h("button", { class: "btn", onclick: () => set({ draft: null }) }, L("Discard draft", "Скасувати чернетку")) : null)));
   }

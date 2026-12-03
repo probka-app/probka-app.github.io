@@ -88,7 +88,18 @@ const kvRaw = {
 //   checkpoint  {format: "record@2", through, head, state}: the folded state through version `through` (hash `head`)
 //               as an object, written every CKPT events (best effort; any writer). Verifiable: verifyStream() refolds
 //               the whole stream and checks every checkpoint.
-//   set/import  the R3 format (whole value in one event); still folded, never written any more
+//   set/import  the R3 format (whole value in one event); folded only BEFORE the first record@2 event of a stream.
+//               After it, a set/import (a stale client that ignores patches) is IGNORED and counted (R5, A4-L-6):
+//               it could otherwise replace every version and approval written since.
+// R5 (A4-L-4): version entries are NOT kept in the checkpoint state. They are a paged index of immutable objects:
+//   chunk  {lo, hi, entries[64]}            index  {lo, hi, chunks[64 x [kind, sha, lo, hi, n]]}
+//   the state holds vidx (index rows, then chunk rows; at most 63 chunk rows) + vtail (< 64 newest entries), so a
+//   checkpoint adds O(64) data whatever the number of versions. Version numbers strictly increase (checked when folded).
+// R5 (A4-L-5): a cold read checks each checkpoint's structure and chain position; a bad, missing or unreadable one is
+//   SKIPPED (an older one, or a full fold, is used) and a fresh checkpoint is written after such a read (self-repair).
+//   A tab far behind the head (> 4 x CKPT events) reads cold instead of folding an unbounded list.
+// R5 (A4-L-8): Pending.confirm() reports committed / Conflict / Pending and updates this tab's state; updateKV confirms
+//   a pending write by itself (twice) before passing it on.
 // Reading is BOUNDED: history_head (1 call); if this tab's state is behind, only the newer events; a cold read pages
 // back from the head to the nearest checkpoint (<= CKPT+1 events) and loads its state object; then only the objects
 // actually shown (the draft and the approved version) are fetched, each once per tab (immutable, cached by sha).
@@ -100,12 +111,19 @@ const kvRaw = {
 // Existing owner_kv values are imported once (as ops, so a big legacy value is an object) before the first write.
 export class Conflict extends Error { constructor(stream, actual) { super(L("Changed elsewhere meanwhile", "Змінено в іншому місці тим часом") + ` (${stream} v${actual})`); this.conflict = true; this.actual = actual; } }
 export class Pending extends Error {
-  constructor(stream, req) { super(L("Not confirmed yet: the connection was lost after sending. Nothing is lost; check again.", "Ще не підтверджено: зв'язок обірвався після надсилання. Нічого не втрачено; перевірте ще раз.") + ` (${stream})`); this.pending = true; this.req = req; }
-  confirm() { return send(this.req); }                                  // same request, same key: committed, conflict or pending again
+  constructor(stream, req) { super(L("Not confirmed yet: the connection was lost after sending. Nothing is lost; check again.", "Ще не підтверджено: зв'язок обірвався після надсилання. Нічого не втрачено; перевірте ще раз.") + ` (${stream})`); this.pending = true; this.req = req; this.done = null; }
+  // same request, same key: {status: "committed"} (this tab's state updated), throws Conflict, or throws Pending again
+  async confirm() {
+    let r; try { r = await send(this.req); } catch (e) { if (e.pending) e.done = this.done; throw e; }
+    return this.done ? this.done(r) : r;
+  }
 }
 const JSTREAM = key => key === "uvt.global" ? "design:global" : key.startsWith("uvt.page.") ? "design:page." + key.slice(9) : null;
-const CKPT = 64, INLINE_MAX = 1024, REF = "yh$ref", ZERO = "0".repeat(64);
-export const journalStats = { rpc: 0, up: 0, down: 0, objects_put: 0, objects_get: 0, events_read: 0, checkpoints: 0 };
+const CKPT = 64, CHUNK = 64, FAN = 64, VPAGE = 20, CKPT_MAX = 1 << 20, INLINE_MAX = 1024, REF = "yh$ref", ZERO = "0".repeat(64);
+export const journalStats = { rpc: 0, up: 0, down: 0, objects_put: 0, objects_get: 0, events_read: 0, checkpoints: 0, ckpt_bytes: 0, ckpt_skipped: 0, ckpt_errors: 0, last_ckpt_error: null, legacy_ignored: 0 };
+const inflight = new Set();                                             // best-effort checkpoints still running
+const track = p => { inflight.add(p); p.catch(e => { journalStats.ckpt_errors++; journalStats.last_ckpt_error = String(e?.message || e).slice(0, 300); }).finally(() => inflight.delete(p)); };
+export async function journalIdle() { while (inflight.size) await Promise.allSettled([...inflight]); }   // tests and measurements
 let modeP = null;
 const rpc = async (fn, args) => {
   const c = await sb(); journalStats.rpc++; journalStats.up += JSON.stringify(args).length;
@@ -164,27 +182,97 @@ async function send(req) {
   throw new Pending(req.stream, req);
 }
 
-// ---- fold (state: {fields: {k: val}, versions: [entry], sets, legacy_n, through, head, ckpt})
-const empty = () => ({ fields: {}, versions: [], sets: 0, legacy_n: 0, through: 0, head: ZERO, ckpt: 0 });
+// ---- fold (state: {fields: {k: val}, vidx, vtail, vcount, vmax, sets, legacy_n, r2, ignored, through, head, ckpt})
+const empty = () => ({ fields: {}, vidx: [], vtail: [], vcount: 0, vmax: 0, sets: 0, legacy_n: 0, r2: false, ignored: 0, through: 0, head: ZERO, ckpt: 0 });
 function apply(st, e, stream) {
   if (e.version !== st.through + 1 || e.prev_hash !== st.head) throw new Error(stream + ": journal gap at v" + e.version);
   const b = e.body || {};
   if (e.kind === "patch") {
+    st.r2 = true;
     for (const o of b.ops || []) {
       if (o.op === "set") { st.fields[o.k] = o.val; if (o.k === "value") st.sets++; }
       else if (o.op === "del") delete st.fields[o.k];
-      else if (o.op === "ver") { if (st.versions.some(x => x.v === o.entry.v)) throw new Error(stream + ": version v" + o.entry.v + " written twice at event " + e.version); st.versions.push(o.entry); }
+      else if (o.op === "ver") {
+        const v = o.entry?.v;
+        if (!Number.isInteger(v) || v <= st.vmax) throw new Error(stream + ": version v" + v + " is not after v" + st.vmax + " (event " + e.version + ")");
+        st.vtail.push(o.entry); st.vcount++; st.vmax = v;
+      }
       else throw new Error(stream + ": unknown op " + o.op);
     }
     if (b.legacy_n) st.legacy_n = b.legacy_n;
   } else if (e.kind === "set" || e.kind === "import") {                // R3 format: the whole value inline
-    const v = b.value ?? null;
-    if (stream === "design:global") { st.fields.value = v; st.sets++; if (Array.isArray(b.legacy_history)) { st.fields.legacy_history = b.legacy_history; st.legacy_n = b.legacy_history.length; } }
-    else { const { versions, ...rest } = v || {}; st.fields = rest; st.versions = versions || []; }
+    if (st.r2) { st.ignored++; journalStats.legacy_ignored++; }        // A4-L-6: a stale client must not replace record@2 state
+    else {
+      const v = b.value ?? null;
+      if (stream === "design:global") { st.fields.value = v; st.sets++; if (Array.isArray(b.legacy_history)) { st.fields.legacy_history = b.legacy_history; st.legacy_n = b.legacy_history.length; } }
+      else {
+        const { versions, ...rest } = v || {}, vs = (versions || []).slice().sort((x, y) => x.v - y.v);
+        if (vs.some((x, i) => !Number.isInteger(x.v) || (i && x.v === vs[i - 1].v))) throw new Error(stream + ": bad version numbers in event " + e.version);
+        st.fields = rest; st.vidx = []; st.vtail = vs; st.vcount = vs.length; st.vmax = vs.length ? vs[vs.length - 1].v : 0;
+      }
+    }
   } else if (e.kind === "checkpoint") st.ckpt = e.version;
   st.through = e.version; st.head = e.hash; return st;
 }
-const snapshot = st => ({ fields: st.fields, versions: st.versions, sets: st.sets, legacy_n: st.legacy_n, through: st.through, head: st.head });
+// The paged version index. normalize() moves full chunks of the tail into chunk objects and full runs of FAN chunk rows
+// into index objects; the result depends only on the version entries, so a writer's checkpoint and a refold agree.
+async function normalize(st, put) {
+  while (st.vtail.length >= CHUNK) {
+    const entries = st.vtail.slice(0, CHUNK), lo = entries[0].v, hi = entries[CHUNK - 1].v;
+    st.vidx.push(["c", await put({ lo, hi, entries }), lo, hi, CHUNK]); st.vtail = st.vtail.slice(CHUNK);
+  }
+  for (;;) {
+    const first = st.vidx.findIndex(x => x[0] === "c");
+    if (first < 0 || st.vidx.length - first < FAN) return st;
+    const chunks = st.vidx.slice(first, first + FAN), lo = chunks[0][2], hi = chunks[FAN - 1][3];
+    st.vidx.splice(first, FAN, ["i", await put({ lo, hi, chunks }), lo, hi, chunks.reduce((n, x) => n + x[4], 0)]);
+  }
+}
+const hashOnly = async o => sha256hex(canon(o));
+const snapshot = st => ({ fields: st.fields, vidx: st.vidx, vtail: st.vtail, vcount: st.vcount, vmax: st.vmax, sets: st.sets, legacy_n: st.legacy_n, r2: st.r2, ignored: st.ignored, through: st.through, head: st.head });
+// A checkpoint's state is checked before use: its chain position and the index structure (counts, ranges, order).
+function fromSnap(s, e, stream) {
+  const bad = why => { throw new Error(stream + ": checkpoint v" + e.version + " " + why); };
+  if (!s || typeof s !== "object") bad("is not an object");
+  if (s.through !== e.version - 1 || s.head !== e.prev_hash || e.body.through !== s.through || e.body.head !== s.head) bad("does not match its chain position");
+  if (Array.isArray(s.versions)) {                                      // R4 format: every entry inline (still readable)
+    const vs = s.versions; if (vs.some((x, i) => !Number.isInteger(x?.v) || (i && x.v <= vs[i - 1].v))) bad("has bad version numbers");
+    return { ...empty(), fields: clone(s.fields || {}), vtail: clone(vs), vcount: vs.length, vmax: vs.length ? vs[vs.length - 1].v : 0, sets: s.sets || 0, legacy_n: s.legacy_n || 0, r2: true, through: s.through, head: s.head };
+  }
+  if (!Array.isArray(s.vidx) || !Array.isArray(s.vtail) || !s.fields || typeof s.fields !== "object") bad("has no version index");
+  let n = 0, last = 0, chunkRows = 0;
+  for (const x of s.vidx) {
+    if (!Array.isArray(x) || !["c", "i"].includes(x[0]) || !/^[0-9a-f]{64}$/.test(x[1]) || !(x[2] > last) || !(x[3] >= x[2]) || !(x[4] > 0)) bad("has a bad index row");
+    if (x[0] === "i" && chunkRows) bad("has an index row after chunk rows");
+    if (x[0] === "c") chunkRows++;
+    n += x[4]; last = x[3];
+  }
+  if (chunkRows >= FAN || s.vtail.length >= CHUNK) bad("is not normalized");
+  for (const x of s.vtail) { if (!Number.isInteger(x?.v) || x.v <= last) bad("has a bad tail"); last = x.v; n++; }
+  if (n !== s.vcount || last !== s.vmax) bad("has wrong counts");
+  return { ...empty(), ...clone(snapshot(s)), r2: !!s.r2, ignored: s.ignored || 0, ckpt: 0 };
+}
+// One version entry by number: the tail, else one chunk (and at most one index object), each fetched once per tab.
+async function findVersion(st, v) {
+  const t = st.vtail.find(x => x.v === v); if (t) return t;
+  let row = st.vidx.find(x => x[2] <= v && v <= x[3]); if (!row) return null;
+  if (row[0] === "i") { row = (await getObj(row[1])).chunks.find(x => x[2] <= v && v <= x[3]); if (!row) return null; }
+  return (await getObj(row[1])).entries.find(x => x.v === v) || null;
+}
+// Newest first, versions with v < before, at most `limit`: reads only the objects that hold them.
+async function versionsPage(st, before = Infinity, limit = VPAGE) {
+  const out = [];
+  const take = list => { for (let i = list.length - 1; i >= 0; i--) { if (list[i].v >= before) continue; if (out.length === limit) return true; out.push(list[i]); } return false; };
+  let more = take(st.vtail);
+  for (let i = st.vidx.length - 1; i >= 0 && !more; i--) {
+    const row = st.vidx[i]; if (row[2] >= before) continue;
+    if (out.length === limit) { more = true; break; }
+    if (row[0] === "c") { more = take((await getObj(row[1])).entries); continue; }
+    const chunks = (await getObj(row[1])).chunks;
+    for (let j = chunks.length - 1; j >= 0 && !more; j--) { if (chunks[j][2] >= before) continue; if (out.length === limit) { more = true; break; } more = take((await getObj(chunks[j][1])).entries); }
+  }
+  return { items: out, next: more ? out[out.length - 1].v : null };
+}
 
 // ---- read: bounded, incremental
 const cache = {};                                                       // stream -> folded state (this tab)
@@ -194,7 +282,7 @@ async function eventsAfter(stream, after) {
     journalStats.events_read += rows.length; out.push(...rows); if (rows.length < 1000) return out; after = rows[rows.length - 1].version; }
 }
 async function coldLoad(stream, head) {
-  const back = [];                                                      // newest first, until the nearest checkpoint
+  const back = [], skipped = [];                                        // newest first, until the nearest GOOD checkpoint
   let before = head.version + 1, lim = CKPT + 2;                       // a checkpoint is normally within the last CKPT+1 events
   while (before > 1) {
     const rows = (await rpc("history_page", { p_stream: stream, p_before_version: before, p_limit: lim })) || []; lim = 200;
@@ -202,41 +290,56 @@ async function coldLoad(stream, head) {
     for (const e of rows) {
       back.push(e);
       if (e.kind === "checkpoint" && e.body?.state) {
-        const s = await getObj(e.body.state);
-        if (s.through !== e.version - 1 || s.head !== e.prev_hash || e.body.through !== s.through || e.body.head !== s.head) throw new Error(stream + ": checkpoint v" + e.version + " does not match its chain position");
-        let st = { ...clone(s), ckpt: 0 }; for (const x of back.reverse()) st = apply(st, x, stream); return st;
+        try {                                                           // A4-L-5: a bad one is skipped, never fatal
+          let st = fromSnap(await getObj(e.body.state), e, stream);
+          for (const x of back.slice().reverse()) st = apply(st, x, stream);
+          st.recovered = skipped; return st;
+        } catch (err) { skipped.push({ version: e.version, error: String(err?.message || err).slice(0, 200) }); journalStats.ckpt_skipped++; }
       }
     }
     before = rows[rows.length - 1].version;
   }
-  let st = empty(); for (const x of back.reverse()) st = apply(st, x, stream); return st;
+  let st = empty(); for (const x of back.slice().reverse()) st = apply(st, x, stream); st.recovered = skipped; return st;
 }
 async function load(stream, full = false) {
   for (let i = 0; i < 3; i++) {
     const head = await rpc("history_head", { p_stream: stream });
     let st = !full && cache[stream] && cache[stream].through <= head.version ? clone(cache[stream]) : null;
     if (st && st.through === head.version && st.head !== head.hash) st = null;          // not the history this tab saw
+    if (st && head.version - st.through > 4 * CKPT) st = null;                          // A4-L-5: far behind -> bounded cold read
     if (st && st.through < head.version) {
       try { for (const e of await eventsAfter(stream, st.through)) apply(st, e, stream); } catch { st = null; }
     }
+    let cold = false;
     if (!st) {
-      st = full ? empty() : await coldLoad(stream, head);
+      st = full ? empty() : await coldLoad(stream, head); cold = !full;
       if (st.through < head.version) for (const e of await eventsAfter(stream, st.through)) apply(st, e, stream);
     }
-    if (st.through === head.version && st.head === head.hash) { if (!full) cache[stream] = st; return clone(st); }
+    if (st.through === head.version && st.head === head.hash) {
+      if (!full) {
+        cache[stream] = st;                                             // self-repair: a skipped checkpoint, or none near the head
+        if (cold && head.version > 0 && (st.recovered?.length || st.through - st.ckpt > 2 * CKPT)) track(checkpoint(stream, st));
+      }
+      return clone(st);
+    }
     delete cache[stream];                                               // head moved on meanwhile: read again
   }
   throw new Error(stream + ": journal changed while reading, try again");
 }
 // What callers see. design:global: the value. A page record: every field; versions with spec/global only for the
 // approved one (others carry spec_sha/global_sha and lazy: true; loadVersion() fetches one on demand).
+// R5 (A4-L-4): `versions` is the newest page (VPAGE entries) plus the approved one; older ones: versionsBefore().
+// versions_total, versions_next and vmax are not enumerable, so a caller's {...rec} never writes them back.
 async function present(stream, st) {
   if (stream === "design:global") return decVal(st.fields.value);
   if (st.through === 0) return null;
   const out = {};
   for (const [k, v] of Object.entries(st.fields)) out[k] = await decVal(v);
+  const page = await versionsPage(st), list = page.items.slice().reverse();
+  if (out.approved != null && !list.some(x => x.v === out.approved)) { const a = await findVersion(st, out.approved); if (a) list.unshift(a); }
   out.versions = [];
-  for (const x of st.versions) out.versions.push(x.v === out.approved ? await decEntry(x) : lazyEntry(x));
+  for (const x of list) out.versions.push(x.v === out.approved ? await decEntry(x) : lazyEntry(x));
+  Object.defineProperties(out, { versions_total: { value: st.vcount }, versions_next: { value: page.next }, vmax: { value: st.vmax }, ignored_legacy: { value: st.ignored } });
   return out;
 }
 async function decEntry(x) { const o = {}; for (const [k, v] of Object.entries(x)) o[k] = await decVal(v); return o; }
@@ -251,33 +354,48 @@ async function diff(stream, st, next) {
     if (!(k in rest)) { ops.push({ op: "del", k }); continue; }
     if (await encKey(rest[k]) !== keyOf(st.fields[k])) ops.push({ op: "set", k, val: await encVal(rest[k]) });
   }
-  const have = new Map(st.versions.map(x => [x.v, x]));
+  // Versions: a number above vmax is NEW; any other must be an existing one, unchanged (immutable). A version left out of
+  // `next` is not removed: there is no op that removes one (the caller usually holds only the newest page).
+  const fresh = [];
   for (const x of versions) {
-    const old = have.get(x.v); have.delete(x.v);
-    if (old) {
-      if (x.lazy) continue;                                             // as it was read: unchanged
-      for (const k of new Set([...Object.keys(old), ...Object.keys(x)])) if (await encKey(x[k]) !== keyOf(old[k])) throw new Error(`version v${x.v} is immutable (field ${k})`);
-      continue;
-    }
-    const entry = {}; for (const [k, v] of Object.entries(x)) if (k !== "lazy") entry[k] = await encVal(v);
-    ops.push({ op: "ver", entry });
+    if (!Number.isInteger(x?.v)) throw new Error("a version needs a whole number v");
+    if (x.v > st.vmax) { fresh.push(x); continue; }
+    if (x.lazy) continue;                                               // as it was read: unchanged
+    const old = await findVersion(st, x.v);
+    if (!old) throw new Error(`version v${x.v} does not exist and is not after v${st.vmax}`);
+    for (const k of new Set([...Object.keys(old), ...Object.keys(x)])) if (await encKey(x[k]) !== keyOf(old[k])) throw new Error(`version v${x.v} is immutable (field ${k})`);
   }
-  if (have.size) throw new Error("versions are never removed: v" + [...have.keys()].join(", v"));
+  fresh.sort((a, b) => a.v - b.v);
+  for (let i = 1; i < fresh.length; i++) if (fresh[i].v === fresh[i - 1].v) throw new Error(`version v${fresh[i].v} given twice`);
+  for (const x of fresh) { const entry = {}; for (const [k, v] of Object.entries(x)) if (k !== "lazy") entry[k] = await encVal(v); ops.push({ op: "ver", entry }); }
   return ops;
 }
 async function commit(stream, base, ops, reason, extra) {
   const body = { format: "record@2", ops, reason: String(reason || "edit").slice(0, 300), ...extra };
-  const r = await send({ stream, expected: base.through, kind: "patch", body, key: "ys-" + crypto.randomUUID() });
-  if (r.status === "conflict") { delete cache[stream]; throw new Conflict(stream, r.actual_version); }
-  const st = apply(clone(base), { version: r.version, prev_hash: base.head, hash: r.hash, kind: "patch", body }, stream);
-  cache[stream] = st;
-  if (st.through - Math.max(st.ckpt, 0) >= CKPT) checkpoint(stream, st).catch(() => {});   // best effort, never fails the write
-  return { status: "committed", version: r.version, replay: !!r.replay, state: st };
+  const finish = r => {                                                 // also the outcome of Pending.confirm() (A4-L-8)
+    if (r.status === "conflict") { delete cache[stream]; throw new Conflict(stream, r.actual_version); }
+    const st = apply(clone(base), { version: r.version, prev_hash: base.head, hash: r.hash, kind: "patch", body }, stream);
+    cache[stream] = st;
+    if (st.through - Math.max(st.ckpt, 0) >= CKPT) track(checkpoint(stream, st));   // best effort, never fails the write
+    return { status: "committed", version: r.version, replay: !!r.replay, state: st };
+  };
+  let r; try { r = await send({ stream, expected: base.through, kind: "patch", body, key: "ys-" + crypto.randomUUID() }); }
+  catch (e) { if (e.pending) e.done = finish; throw e; }
+  return finish(r);
 }
-async function checkpoint(stream, st) {
-  const state = await putObj(snapshot(st));
+// A4-L-4: bounded. The state holds at most 63 chunk rows, the index rows and < 64 tail entries; a state over CKPT_MAX
+// (only possible with very many large inline fields) is refused with a counted error instead of being swallowed.
+async function checkpoint(stream, st0) {
+  const st = await normalize(clone(st0), putObj), text = canon(snapshot(st));
+  if (text.length > CKPT_MAX) throw new Error(stream + ": checkpoint state is " + text.length + " bytes, over " + CKPT_MAX);
+  const state = await putObj(snapshot(st)); journalStats.ckpt_bytes = text.length;
   const r = await send({ stream, expected: st.through, kind: "checkpoint", body: { format: "record@2", through: st.through, head: st.head, state }, key: "ck-" + stream + "-" + st.through + "-" + state.slice(0, 16) });
-  if (r.status === "ok") { journalStats.checkpoints++; if (cache[stream]?.through === st.through) apply(cache[stream], { version: r.version, prev_hash: st.head, hash: r.hash, kind: "checkpoint", body: {} }, stream); }
+  if (r.status === "ok") {
+    journalStats.checkpoints++;
+    const c = cache[stream];                                            // this tab keeps the normalized (smaller) state
+    if (c?.through === st.through && c.head === st.head) { delete st.recovered; cache[stream] = apply(st, { version: r.version, prev_hash: st.head, hash: r.hash, kind: "checkpoint", body: {} }, stream); }
+  }
+  return r;
 }
 async function importLegacy(stream, key, st) {                           // first journal write: what owner_kv holds
   const legacy = await kvRaw.get(key), lh = key === "uvt.global" ? await kvRaw.get("uvt.global.history") : undefined;
@@ -317,14 +435,33 @@ export const ownerKV = {
 };
 // Read-modify-write with retry on conflict. `fn(current)` returns the new value (or undefined: nothing to write).
 // Each attempt uses the version IT read as the CAS base (R3-L5). A Pending error is passed to the caller as is.
+// A pending write: confirm (same request, same key) up to twice. "committed" | "conflict"; still unknown: throws Pending.
+export async function settle(e, tries = 2) {
+  for (let i = 0; ; i++) {
+    try { await e.confirm(); return "committed"; } catch (x) {
+      if (x.conflict) return "conflict"; if (!x.pending || i + 1 >= tries) throw x;
+      e = x; await new Promise(ok => setTimeout(ok, 800 * (i + 1)));
+    }
+  }
+}
 export async function updateKV(key, fn, reason, tries = 8) {
   for (let i = 0; i < tries; i++) {
     const b = await readKV(key), next = await fn(b.value);
     if (next === undefined) return b.value;
-    try { await writeKV(key, next, reason, b); return next; } catch (e) { if (!e.conflict) throw e; }
+    try { await writeKV(key, next, reason, b); return next; } catch (e) {
+      if (e.pending) { const r = await settle(e); if (r === "committed") return next; }   // A4-L-8; "conflict": read again
+      else if (!e.conflict) throw e;
+    }
     await new Promise(ok => setTimeout(ok, Math.random() * 150 * (i + 1)));   // jittered back-off: writers stop colliding in step
   }
   throw new Error(L("Kept changing while saving; nothing was overwritten, try again", "Постійно змінювалося під час збереження; нічого не перезаписано, спробуйте ще раз"));
+}
+// Older versions of a page, newest first, a page at a time (R5, A4-L-4): {items: [lazy entries], next: v or null}
+export async function versionsBefore(key, before, limit = VPAGE) {
+  const stream = JSTREAM(key);
+  if (!stream || await journalMode() === "kv") { const vs = ((await kvRaw.get(key))?.versions || []).filter(x => x.v < before).sort((a, b) => b.v - a.v); return { items: vs.slice(0, limit), next: vs.length > limit ? vs[limit - 1].v : null }; }
+  const st = await load(stream), p = await versionsPage(st, before, limit);
+  return { items: p.items.map(lazyEntry), next: p.next };
 }
 // One version of a page with its spec/global (lazy entries are fetched here, one object each).
 export async function loadVersion(key, x) {
@@ -359,7 +496,7 @@ export async function designHistory({ limit = 20, before = null } = {}) {
 export async function verifyStream(key) {
   const stream = JSTREAM(key) || key, st = empty(), bad = []; let n = 0, latest = null;
   for (const e of await eventsAfter(stream, 0)) {
-    if (e.kind === "checkpoint") { const want = await sha256hex(canon(snapshot(st))); latest = { version: e.version, ok: e.body.state === want }; if (!latest.ok) bad.push({ version: e.version, state: e.body.state, refolded: want }); }
+    if (e.kind === "checkpoint") { await normalize(st, hashOnly); const want = await sha256hex(canon(snapshot(st))); latest = { version: e.version, ok: e.body.state === want }; if (!latest.ok) bad.push({ version: e.version, state: e.body.state, refolded: want }); }
     apply(st, e, stream); n++;
   }
   const head = await rpc("history_head", { p_stream: stream }), chain = st.through === head.version && st.head === head.hash;
@@ -369,7 +506,8 @@ export async function verifyStream(key) {
 // Recovery: refold from v1 and append a fresh, correct checkpoint at the head, so cold reads stop using a bad one.
 export async function repairStream(key) {
   const stream = JSTREAM(key) || key, st = await load(stream, true);
-  await checkpoint(stream, st); delete cache[stream];
+  const r = await checkpoint(stream, st); delete cache[stream];
+  if (r.status !== "ok") throw new Error(stream + ": changed while repairing, try again");
   return { stream, through: st.through, verified: await verifyStream(key) };
 }
 // Forget this tab's folded state (the next read rebuilds it from the journal: checkpoint + newer events).
