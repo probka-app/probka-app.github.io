@@ -94,7 +94,8 @@ async function ownerView(p) {
   const r = await fetch(BASE + "specs/" + p + ".json"); if (!r.ok) throw new Error(p + ": " + r.status); return r.json();
 }
 export async function rollbackAudit(page, v) {
-  let gNow = null; try { gNow = await ownerKV.get("uvt.global"); } catch {}
+  let gNow; try { gNow = await ownerKV.get("uvt.global"); }                               // fail closed (audit NEW-E)
+  catch (e) { return L(`Not rolled back: the global design could not be read for the contrast check (${e.message}).`, `Не повернуто: не вдалося прочитати глобальний дизайн для перевірки контрасту (${e.message}).`); }
   const gNew = v.global || gNow, key = f => [f.cid, f.text, f.fg, f.bg].join("|");
   for (const p of (v.global ? PAGES : [page])) {
     let cur; try { cur = await ownerView(p); }
