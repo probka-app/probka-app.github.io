@@ -10,8 +10,18 @@ const TN = { hero: ["hero blocks", "головні блоки"], section: ["sect
 const tn = ty => L(...(TN[ty] || [ty, ty]));
 let S = null;
 
+// Old stored global designs may hold values the current rules refuse (gold accent, blue headings): drop them on load,
+// so they are neither shown in the panel nor written back by an unrelated global edit (old versions keep them as history).
+function cleanGlobal(g) {
+  const out = { tokens: {}, typeStyles: {} }; g = g || {};
+  for (const [k, v] of Object.entries(g.tokens || {})) { try { applyGlobal(out, [{ op: "token", key: k, value: v }]); out.tokens[k] = v; } catch {} }
+  for (const [ty, st] of Object.entries(g.typeStyles || {})) for (const [k, v] of Object.entries(st || {})) {
+    try { applyGlobal({ tokens: {}, typeStyles: {} }, [{ op: "typeStyle", type: ty, key: k, value: v }]); (out.typeStyles[ty] = out.typeStyles[ty] || {})[k] = v; } catch {}
+  }
+  return out;
+}
 export function attach({ page, spec, global, source, root }) {
-  S = { page, root, source, spec: clone(spec), global: clone(global || { tokens: {}, typeStyles: {} }), base: null, sel: null, on: false,
+  S = { page, root, source, spec: clone(spec), global: cleanGlobal(global), base: null, sel: null, on: false,
     hist: [], fut: [], scope: "el", rec: null, saveT: 0, status: "", others: null, pending: null };
   S.base = mergeGlobal(clone(spec), global); S.global0 = clone(S.global);       // what was approved/loaded: the audit baseline for approval
   loadRec().catch(() => setStatus("⚠️ " + L("Version history not loaded yet; saving will retry.", "Історію версій ще не завантажено; збереження спробує ще раз.")));
@@ -111,7 +121,8 @@ function scheduleSave(g) {
   globalDirty = globalDirty || g; store.set("ys.draft." + S.page, S.spec); setStatus(L("Saving…", "Збереження…"));
   clearTimeout(S.saveT); S.saveT = setTimeout(saveNow, 1000);
 }
-async function saveNow() {
+async function saveNow() { S.saving = saveNow0(); return S.saving; }
+async function saveNow0() {
   try {
     const rec = await loadRec(); rec.draft = S.spec; rec.draftAt = new Date().toISOString(); S.rec = rec;
     await ownerKV.set("uvt.page." + S.page, rec);
@@ -285,7 +296,6 @@ function preview(specs, width) {
 
 // ---------- versions
 async function approve() {
-  clearTimeout(S.saveT);                                                               // a pending autosave must not re-create the draft after approval
   const note = prompt(L("Version note (optional)", "Примітка до версії (необов'язково)"), S.lastLabel || "") ?? null; if (note === null) return;
   const bad = await auditChange(S.spec, S.global, JSON.stringify(S.global || {}) !== JSON.stringify(S.global0 || {}), "approval");
   if (bad) { setStatus("⚠️ " + bad.replace(/^Not applied/, "Not approved").replace(/^Не застосовано/, "Не затверджено")); return; }
@@ -293,6 +303,9 @@ async function approve() {
   const vs = rec.versions || [];
   const prev = vs.find(v => v.v === rec.approved); const v = (vs.reduce((m, x) => Math.max(m, x.v), 0)) + 1;
   vs.push({ v, spec: S.spec, global: S.global, at: new Date().toISOString(), note, base: prev ? await specHash(prev.spec) : "public", hash: await specHash(S.spec) });
+  // only now, right before the successful write: stop the pending autosave and wait for one in flight, so neither can
+  // re-create the draft after approval; on any earlier return the autosave stays scheduled and edits are kept (NEW-B)
+  clearTimeout(S.saveT); try { await S.saving; } catch {}
   rec.versions = vs; rec.approved = v; rec.draft = null; S.rec = rec;                // all versions kept (was slice(-30))
   try { await ownerKV.set("uvt.page." + S.page, rec); if (globalDirty) { await ownerKV.set("uvt.global", S.global); globalDirty = false; }
     S.base = display(); S.global0 = clone(S.global); S.source = "approved"; setStatus(L(`Approved v${v} (private). Public release goes through a release check.`, `Затверджено v${v} (приватно). Публічний випуск — через релізну перевірку.`)); }

@@ -87,15 +87,18 @@ async function versionsTab(box) {
 }
 // Rolling back restores a page AND the global design saved with that version, so every page is audited first:
 // the rollback may not create a text/background pair below 4.5:1 that the pages do not already have now.
+// fail closed (audit NEW-D): a page whose record cannot be read cannot be vouched for, so the rollback is refused
 async function ownerView(p) {
-  try { const rec = await ownerKV.get("uvt.page." + p); const pick = rec?.draft || (rec?.versions || []).find(x => x.v === rec.approved)?.spec; if (pick?.components) return pick; } catch {}
-  return (await fetch(BASE + "specs/" + p + ".json")).json();
+  const rec = await ownerKV.get("uvt.page." + p);
+  const pick = rec?.draft || (rec?.versions || []).find(x => x.v === rec.approved)?.spec; if (pick?.components) return pick;
+  const r = await fetch(BASE + "specs/" + p + ".json"); if (!r.ok) throw new Error(p + ": " + r.status); return r.json();
 }
 export async function rollbackAudit(page, v) {
   let gNow = null; try { gNow = await ownerKV.get("uvt.global"); } catch {}
   const gNew = v.global || gNow, key = f => [f.cid, f.text, f.fg, f.bg].join("|");
   for (const p of (v.global ? PAGES : [page])) {
-    let cur; try { cur = await ownerView(p); } catch { continue; }
+    let cur; try { cur = await ownerView(p); }
+    catch (e) { return L(`Not rolled back: page “${p}” could not be read for the contrast check (${e.message}).`, `Не повернуто: не вдалося прочитати сторінку «${p}» для перевірки контрасту (${e.message}).`); }
     const before = new Set(contrastAudit(mergeGlobal(cur, gNow)).map(key));
     const fresh = contrastAudit(mergeGlobal(p === page ? v.spec : cur, gNew)).filter(f => !before.has(key(f)));
     if (fresh.length) { const f = fresh.sort((a, b) => a.r - b.r)[0];

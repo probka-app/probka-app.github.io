@@ -127,6 +127,9 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .ed-bar.hidden { display: none; }
 .ed-on [data-hidden="1"] { opacity: .35; }
 .ed-on .c-tool > * { pointer-events: none; }
+/* A tool renders its own DS-coloured UI: it never inherits text colour or sits on a surface set by a parent block,
+   so no container style can lower its contrast (independent audit NEW-A). */
+.c-tool { color: var(--fg); background: var(--bg); border-radius: var(--radius, 12px); }
 .ed-on main { padding-bottom: 52vh; }
 .ed-pv { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.85); display: flex; flex-direction: column; align-items: center; padding: 10px; gap: 8px; overflow: auto; }
 .ed-pv .frames { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
