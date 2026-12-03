@@ -37,8 +37,8 @@ export async function mount(root) {
   const draw = () => {
     const x = wave.getContext("2d"), W = wave.width, H = wave.height, d = st.buf.getChannelData(0), step = Math.max(1, Math.floor(d.length / W));
     x.clearRect(0, 0, W, H); const dur = st.buf.duration;
-    x.fillStyle = "rgba(242,201,76,.18)"; x.fillRect(st.start / dur * W, 0, (st.end - st.start) / dur * W, H);
-    x.fillStyle = "#f2c94c";
+    x.fillStyle = "rgba(96,165,250,.18)"; x.fillRect(st.start / dur * W, 0, (st.end - st.start) / dur * W, H);
+    x.fillStyle = "#60a5fa";   // DS --yv-action
     for (let i = 0; i < W; i++) { let m = 0; for (let j = 0; j < step; j += 4) m = Math.max(m, Math.abs(d[i * step + j] || 0)); x.fillRect(i, H / 2 - m * H / 2, 1, Math.max(1, m * H)); }
   };
   const sl = (label, key, min, max, stp, fmt) => {

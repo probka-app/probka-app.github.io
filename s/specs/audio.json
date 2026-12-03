@@ -10,9 +10,6 @@
      "en": "Free audio trimmer with fade in and fade out",
      "uk": "Безкоштовна обрізка аудіо з плавним входом і виходом"
     }
-   },
-   "style": {
-    "fontSize": 30
    }
   },
   {
@@ -41,9 +38,6 @@
      "uk": "Інші безкоштовні інструменти"
     },
     "href": "/s/tools/"
-   },
-   "style": {
-    "padding": 0
    }
   },
   {

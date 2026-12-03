@@ -1,9 +1,9 @@
 // Shared helpers for browser tools (one mechanism reused by all products).
-import { h } from "../core.js";
+import { h, svg } from "../core.js";
 
 export function pickFile(accept, text, onFile) {
   const inp = h("input", { type: "file", accept, style: "display:none" });
-  const box = h("label", { class: "drop" }, inp, h("div", { style: "font-size:30px" }, "⬆️"), h("div", {}, text));
+  const box = h("label", { class: "drop" }, inp, h("div", { class: "drop-ic", "aria-hidden": "true" }, svg("file")), h("div", {}, text));
   inp.onchange = () => { const f = inp.files?.[0]; if (f) onFile(f); inp.value = ""; };
   box.addEventListener("dragover", e => e.preventDefault());
   box.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) onFile(f); });
