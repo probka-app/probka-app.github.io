@@ -29,7 +29,7 @@ function applyOp(spec, op) {
     case "style": {
       need(f, "unknown element " + op.id); need(STYLE_KEYS[op.key], "style key not allowed: " + op.key);
       f.c.style = f.c.style || {};
-      if (op.value == null) delete f.c.style[op.key]; else { need(validStyle(op.key, op.value), `bad value for ${op.key}`); f.c.style[op.key] = op.value; }
+      if (op.value == null) delete f.c.style[op.key]; else { need(validStyle(op.key, op.value, f.c.type), `${op.key} ${op.value} is not allowed for ${f.c.type} (colour roles)`); f.c.style[op.key] = op.value; }
       return;
     }
     case "prop": {
@@ -63,7 +63,7 @@ function applyOp(spec, op) {
     case "typeStyle": {
       need(TYPES.includes(op.type), "unknown type"); need(STYLE_KEYS[op.key], "style key not allowed");
       spec.typeStyles = spec.typeStyles || {}; const ts = spec.typeStyles[op.type] = spec.typeStyles[op.type] || {};
-      if (op.value == null) delete ts[op.key]; else { need(validStyle(op.key, op.value), `bad value for ${op.key}`); ts[op.key] = op.value; }
+      if (op.value == null) delete ts[op.key]; else { need(validStyle(op.key, op.value, op.type), `${op.key} ${op.value} is not allowed for ${op.type} (colour roles)`); ts[op.key] = op.value; }
       return;
     }
     case "token": {
@@ -93,8 +93,8 @@ const TYPE_WORDS = [[/кнопк|button/, "button"], [/заголов|heading|ti
 const DEF_SIZE = { hero: 48, heading: 24, text: 16, button: 16, card: 16, footer: 14, image: 16 };
 
 export function parseCommand(text, sel, spec) {
-  const s = " " + text.toLowerCase() + " ", ops = [], said = [];
   const quoted = text.match(/[«"“]([^»"”]{1,300})[»"”]/);
+  const s = " " + (quoted ? text.replace(quoted[0], " ") : text).toLowerCase() + " ", ops = [], said = [];   // words inside quotes are new text, not commands
   const allPages = /всіх сторінк|усіх сторінк|all pages|everywhere|скрізь|всюди/.test(s);
   let allType = null;
   const m = s.match(/(всі|усі|кожн\S*|all|every)\s+(\S+)/);

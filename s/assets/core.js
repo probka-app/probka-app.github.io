@@ -103,18 +103,32 @@ export const rgbToHex = s => { const m = String(s).match(/\d+(\.\d+)?/g); return
 export const SEMANTIC_ONLY = ["#4ade80", "#f87171"];
 export const STYLE_COLORS = PALETTE.map(p => p[0]).filter(hx => !SEMANTIC_ONLY.includes(hx));
 export const styleColor = v => typeof v === "string" && STYLE_COLORS.includes(v.toLowerCase());
-export function validStyle(k, v) {
+// Colour ROLES per component type (independent audit HIGH-1/2): blue means action, so blue text, a blue/white background
+// and the accent border exist only on buttons; other components use neutral text and dark surfaces; tools render their
+// own DS-coloured UI, so they take no colour styles at all (their content is outside any static contrast audit).
+export const TEXT_ROLE = { any: ["#ffffff", "#a3a3a3", "#767676"], button: ["#ffffff", "#a3a3a3", "#767676", "#60a5fa", "#000000"] };
+export const BG_ROLE = { any: ["#000000", "#101010", "#181818", "#292929"], button: ["#000000", "#101010", "#181818", "#292929", "#60a5fa", "#ffffff"] };
+export function roleOk(type, k, v) {
+  if (type === "tool" && (k === "color" || k === "background" || (k === "border" && v !== "none"))) return false;
+  const lv = typeof v === "string" ? v.toLowerCase() : v;
+  if (k === "color") return (TEXT_ROLE[type] || TEXT_ROLE.any).includes(lv);
+  if (k === "background") return (BG_ROLE[type] || BG_ROLE.any).includes(lv);
+  if (k === "border" && v === "accent") return type === "button";
+  return true;
+}
+export function validStyle(k, v, type = null) {
   const r = STYLE_KEYS[k]; if (!r) return false;
+  if (type && !roleOk(type, k, v)) return false;
   if (r === "color") return styleColor(v);
   if (r === "bool") return typeof v === "boolean";
   if (Array.isArray(r) && typeof r[0] === "number") return typeof v === "number" && v >= r[0] && v <= r[1];
   return r.includes(v);
 }
 export function safeHref(u) { return typeof u === "string" && !/^\/[\/\\]/.test(u) && (/^(\/|\.\/|\.\.\/|#)/.test(u) || /^https:\/\//.test(u)) ? u : "#"; }   // no protocol-relative //host
-function applyStyle(el, st = {}, typeSt = {}) {
+function applyStyle(el, st = {}, typeSt = {}, type = null) {
   const s = { ...typeSt, ...st };
   for (const [k, v] of Object.entries(s)) {
-    if (!validStyle(k, v)) continue;
+    if (!validStyle(k, v, type)) continue;
     if (k === "color") el.style.color = v;
     else if (k === "background") el.style.background = v;
     else if (k === "fontSize") el.style.fontSize = v + "px";
@@ -160,7 +174,7 @@ export function contrastAudit(spec) {
     const opaque = n => { const b = getComputedStyle(n).backgroundColor; const a = b.match(/rgba\([^)]*,\s*([\d.]+)\)/); return b && b !== "transparent" && !(a && +a[1] === 0); };
     const bad = [];
     for (const el of host.querySelectorAll("*")) {
-      if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+      if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) || el.closest("[data-hidden]")) continue;   // hidden: not shown to visitors
       let bg = null; for (let m = el; m && m !== host; m = m.parentElement) if (opaque(m)) { bg = rgbToHex(getComputedStyle(m).backgroundColor); break; }
       const fg = rgbToHex(getComputedStyle(el).color), r = contrast(fg, bg || pageBg);
       if (r < MIN_CONTRAST) bad.push({ cid: el.closest("[data-cid]")?.dataset.cid || null, type: el.closest("[data-type]")?.dataset.type || null, fg, bg: bg || pageBg, r, text: el.textContent.trim().slice(0, 40) });
@@ -188,7 +202,7 @@ export function renderComponent(c, ctx) {
     case "footer": el = h("footer", { class: "c-footer" }, t(p.text)); break;
   }
   el.dataset.cid = c.id; el.dataset.type = c.type;
-  applyStyle(el, c.style, (ctx.spec.typeStyles || {})[c.type]);
+  applyStyle(el, c.style, (ctx.spec.typeStyles || {})[c.type], c.type);
   if (el.dataset.hidden && !ctx.editing) el.style.display = "none";
   return el;
 }

@@ -1,6 +1,6 @@
 // Owner design editor. Loaded only when the server says the signed-in user is the owner (rpc is_owner).
 // It edits the same PageSpec the site renders; every change is a validated patch (patch.js). No code can be injected.
-import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, PALETTE, STYLE_COLORS, svg, contrastAudit, MIN_CONTRAST } from "./core.js";
+import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, PALETTE, STYLE_COLORS, TEXT_ROLE, BG_ROLE, svg, contrastAudit, MIN_CONTRAST } from "./core.js";
 import { clone, applyPatch, applyGlobal, parseCommand, countType, TEXT_PROPS, LINK_PROPS, ADDABLE, CONTAINERS } from "./patch.js";
 
 const PAGES = ["home", "tools", "photo", "audio", "thumbnail", "motion", "catalog", "gallery", "account", "owner"];
@@ -45,6 +45,7 @@ function rerender(now = true) {
 
 // ---------- history
 function commit(spec, global = S.global, label = "") {
+  if (global !== S.global) S.others = null;
   S.hist.push({ spec: S.spec, global: S.global }); if (S.hist.length > 100) S.hist.shift(); S.fut = [];
   S.spec = spec; S.global = global; S.lastLabel = label;
   if (S.sel && !findComp(S.spec, S.sel)) S.sel = null;
@@ -69,11 +70,13 @@ async function tryPatch(ops, label) {
 async function pageSpecs() {
   if (S.others) return S.others;
   const o = {};
+  // fail closed (audit MEDIUM-6): if a page's owner record or public spec cannot be read, the audit cannot vouch for it
   await Promise.all(PAGES.filter(p => p !== S.page).map(async p => {
-    try { const rec = await ownerKV.get("uvt.page." + p); const pick = rec?.draft || (rec?.versions || []).find(v => v.v === rec.approved)?.spec; if (pick?.components) { o[p] = pick; return; } } catch {}
-    try { o[p] = await (await fetch(BASE + "specs/" + p + ".json")).json(); } catch {}
+    const rec = await ownerKV.get("uvt.page." + p);                                   // throws on error → whole audit refuses
+    const pick = rec?.draft || (rec?.versions || []).find(v => v.v === rec.approved)?.spec;
+    o[p] = pick?.components ? pick : await publicSpec(p);
   }));
-  return (S.others = o);
+  return (S.others = o);                                                               // cached only when every page was read
 }
 const failKey = f => [f.cid, f.text, f.fg, f.bg].join("|");
 // A change may not create a new text/background pair below 4.5:1 on any page it reaches. Pairs that already failed before
@@ -81,11 +84,15 @@ const failKey = f => [f.cid, f.text, f.fg, f.bg].join("|");
 // `since`: "edit" compares with the current draft. "approval" compares with the PUBLIC spec of each page (no owner design):
 // an approved version may not have any low-contrast pair that the public site does not already have.
 const pub = {};
-async function publicSpec(p) { return pub[p] || (pub[p] = (await fetch(BASE + "specs/" + p + ".json")).json()); }
+async function publicSpec(p) { if (pub[p]) return pub[p]; const r = await fetch(BASE + "specs/" + p + ".json"); if (!r.ok) throw new Error(p + ": " + r.status); return (pub[p] = await r.json()); }
 async function auditChange(spec, global, allPages, since = "edit") {
   const before = async (p, sp) => since === "approval" ? publicSpec(p) : mergeGlobal(sp, S.global);
   const pages = [[S.page, spec, await before(S.page, S.spec)]];
-  if (allPages) for (const [p, sp] of Object.entries(await pageSpecs())) pages.push([p, sp, await before(p, sp)]);
+  if (allPages) {
+    let others; try { others = await pageSpecs(); }
+    catch (e) { return L(`Not applied: other pages could not be read for the contrast check (${e.message}).`, `Не застосовано: не вдалося прочитати інші сторінки для перевірки контрасту (${e.message}).`); }
+    for (const [p, sp] of Object.entries(others)) pages.push([p, sp, await before(p, sp)]);
+  }
   for (const [p, after, beforeMerged] of pages) {
     const before = new Set(contrastAudit(beforeMerged).map(failKey));
     const fresh = contrastAudit(mergeGlobal(after, global)).filter(f => !before.has(failKey(f)));
@@ -177,7 +184,7 @@ function setStyle(key, value) {
   return auditChange(cand.spec, cand.global, true).then(bad => { if (bad) { setStatus("⚠️ " + bad); panel(); return; } S.pending = next; panel(); });
 }
 async function othersCount(type) {
-  return Object.values(await pageSpecs()).reduce((n, sp) => n + countType(sp, type), 0);
+  try { return Object.values(await pageSpecs()).reduce((n, sp) => n + countType(sp, type), 0); } catch { return "?"; }
 }
 
 // ---------- panel
@@ -214,7 +221,8 @@ function panel() {
       parts.push(row(`${k} (${LANG.toUpperCase()})`, h("textarea", { rows: 2, style: "flex:1", onchange: e => tryPatch([{ op: "prop", id: c.id, key: k, lang: LANG, value: e.target.value }], k) }, cur)));
     }
     for (const k of LINK_PROPS[c.type] || []) parts.push(row(k, h("input", { type: "text", value: c.props?.[k] || "", style: "flex:1", onchange: e => tryPatch([{ op: "prop", id: c.id, key: k, value: e.target.value.trim() }], k) })));
-    parts.push(row(L("Text colour", "Колір тексту"), ...color(st.color, v => setStyle("color", v))), row(L("Background", "Фон"), ...color(st.background, v => setStyle("background", v))));
+    if (c.type !== "tool") parts.push(row(L("Text colour", "Колір тексту"), ...color(st.color, v => setStyle("color", v), TEXT_ROLE[c.type] || TEXT_ROLE.any)),
+      row(L("Background", "Фон"), ...color(st.background, v => setStyle("background", v), BG_ROLE[c.type] || BG_ROLE.any)));   // colour roles: blue only on buttons
     parts.push(row(L("Font size", "Розмір шрифту"), ...range(st.fontSize, STYLE_KEYS.fontSize, v => setStyle("fontSize", v))));
     parts.push(row(L("Weight", "Товщина"), sel(st.fontWeight ?? "", [["", "—"], [400, "400"], [600, "600"], [700, "700"], [800, "800"]], v => setStyle("fontWeight", v ? +v : null)),
       sel(st.fontFamily ?? "", [["", L("Font", "Шрифт")], ["system", "System"], ["serif", "Serif"], ["mono", "Mono"], ["rounded", "Rounded"]], v => setStyle("fontFamily", v || null))));
@@ -222,7 +230,7 @@ function panel() {
     parts.push(row(L("Padding", "Відступ"), ...range(st.padding, STYLE_KEYS.padding, v => setStyle("padding", v))), row(L("Radius", "Заокруглення"), ...range(st.radius, STYLE_KEYS.radius, v => setStyle("radius", v))));
     parts.push(row(L("Width %", "Ширина %"), ...range(st.width, STYLE_KEYS.width, v => setStyle("width", v), 5)), row(L("Min height", "Мін. висота"), ...range(st.minHeight, STYLE_KEYS.minHeight, v => setStyle("minHeight", v), 8)));
     parts.push(row(L("Shadow", "Тінь"), sel(st.shadow ?? "none", [["none", "—"], ["s", "S"], ["m", "M"], ["l", "L"]], v => setStyle("shadow", v)),
-      L("Border", "Рамка"), sel(st.border ?? "none", [["none", "—"], ["line", L("line", "лінія")], ["accent", L("accent", "акцент")]], v => setStyle("border", v)),
+      L("Border", "Рамка"), sel(st.border ?? "none", [["none", "—"], ["line", L("line", "лінія")], ...(c.type === "button" ? [["accent", L("accent", "акцент")]] : [])], v => setStyle("border", v)),
       L("Animation", "Анімація"), sel(st.animation ?? "none", [["none", "—"], ["fade", "fade"], ["rise", "rise"]], v => setStyle("animation", v))));
     parts.push(row(L("Hidden", "Приховано"), h("input", { type: "checkbox", checked: !!st.hidden, onchange: e => setStyle("hidden", e.target.checked) })));
     const f = findComp(S.spec, c.id);
@@ -277,6 +285,7 @@ function preview(specs, width) {
 
 // ---------- versions
 async function approve() {
+  clearTimeout(S.saveT);                                                               // a pending autosave must not re-create the draft after approval
   const note = prompt(L("Version note (optional)", "Примітка до версії (необов'язково)"), S.lastLabel || "") ?? null; if (note === null) return;
   const bad = await auditChange(S.spec, S.global, JSON.stringify(S.global || {}) !== JSON.stringify(S.global0 || {}), "approval");
   if (bad) { setStatus("⚠️ " + bad.replace(/^Not applied/, "Not approved").replace(/^Не застосовано/, "Не затверджено")); return; }
@@ -284,7 +293,7 @@ async function approve() {
   const vs = rec.versions || [];
   const prev = vs.find(v => v.v === rec.approved); const v = (vs.reduce((m, x) => Math.max(m, x.v), 0)) + 1;
   vs.push({ v, spec: S.spec, global: S.global, at: new Date().toISOString(), note, base: prev ? await specHash(prev.spec) : "public", hash: await specHash(S.spec) });
-  rec.versions = vs.slice(-30); rec.approved = v; rec.draft = null; S.rec = rec;
+  rec.versions = vs; rec.approved = v; rec.draft = null; S.rec = rec;                // all versions kept (was slice(-30))
   try { await ownerKV.set("uvt.page." + S.page, rec); if (globalDirty) { await ownerKV.set("uvt.global", S.global); globalDirty = false; }
     S.base = display(); S.global0 = clone(S.global); S.source = "approved"; setStatus(L(`Approved v${v} (private). Public release goes through a release check.`, `Затверджено v${v} (приватно). Публічний випуск — через релізну перевірку.`)); }
   catch (e) { setStatus("❌ " + e.message); }
@@ -329,6 +338,6 @@ function commandBox(c) {
     h("div", { class: "row" }, h("label", { style: "min-width:0" }, bind, " ", L("bind to selected element", "прив'язати до вибраного елемента")), sb(L("Run", "Виконати"), go)), out);
 }
 async function logReq(r) {
-  try { const all = (await ownerKV.get("uvt.requests")) || []; const i = all.findIndex(x => x.id === r.id); if (i >= 0) all[i] = { ...all[i], ...r }; else all.push(r); await ownerKV.set("uvt.requests", all.slice(-500)); }
+  try { const all = (await ownerKV.get("uvt.requests")) || []; const i = all.findIndex(x => x.id === r.id); if (i >= 0) all[i] = { ...all[i], ...r }; else all.push(r); await ownerKV.set("uvt.requests", all);   /* no truncation */ }
   catch (e) { setStatus("❌ " + e.message); }
 }

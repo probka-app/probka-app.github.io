@@ -39,7 +39,7 @@ async function requestsTab(box) {
   const txt = h("textarea", { placeholder: L("Describe a new feature or research task…", "Опишіть нову функцію чи дослідницьке завдання…") });
   const kind = h("select", { style: "background:var(--field);border:1px solid var(--control-line);border-radius:12px;padding:10px" },
     [["feature", L("New feature", "Нова функція")], ["research", L("Research", "Дослідження")], ["design", L("Design", "Дизайн")]].map(([v, l]) => h("option", { value: v }, l)));
-  const save = async (all) => { await ownerKV.set("uvt.requests", all.slice(-500)); requestsTab(box); };
+  const save = async (all) => { await ownerKV.set("uvt.requests", all);   /* no truncation */ requestsTab(box); };
   box.replaceChildren(
     h("p", { class: "note" }, L("Requests from text commands and buttons. The executor today is the manual Claude bridge: Claude reads this list in a project thread and answers with a new version.",
       "Запити з текстових команд і кнопок. Виконавець зараз — ручний міст Claude: Claude читає цей список у треді проєкту й відповідає новою версією.")),
@@ -64,14 +64,20 @@ async function versionsTab(box) {
   for (const p of PAGES) {
     let rec = null; try { rec = await ownerKV.get("uvt.page." + p); } catch {}
     const vs = rec?.versions || [];
-    const set = async (patch) => { await ownerKV.set("uvt.page." + p, { ...(rec || { versions: [] }), ...patch }); versionsTab(box); };
+    // re-read right before writing (audit MEDIUM-5): never write back a record that another tab has changed since
+    const set = async (patch) => { const now = await ownerKV.get("uvt.page." + p); await ownerKV.set("uvt.page." + p, { ...(now || { versions: [] }), ...patch }); versionsTab(box); };
     rows.push(h("div", { class: "tool", style: "margin-bottom:10px" }, h("h3", { style: "margin:0 0 6px" }, p),
       h("p", { class: "note" }, rec ? L(`Approved: v${rec.approved ?? "—"} · versions: ${vs.length} · draft: ${rec.draft ? "yes" : "no"}`, `Затверджено: v${rec.approved ?? "—"} · версій: ${vs.length} · чернетка: ${rec.draft ? "так" : "ні"}`)
         : L("Public version only (no private versions yet).", "Лише публічна версія (приватних ще немає).")),
       vs.length ? h("table", { class: "table" }, vs.slice().reverse().map(v => h("tr", {}, h("td", {}, "v" + v.v + (v.v === rec.approved ? " ✓" : "")), h("td", {}, when(v.at)), h("td", {}, v.note || ""),
         h("td", {}, v.v !== rec.approved ? h("button", { class: "btn", onclick: async e => {
           const bad = await rollbackAudit(p, v); if (bad) { e.target.closest(".tool").append(h("p", { class: "note res warn", role: "status" }, svg("info"), " ", bad)); return; }
-          if (v.global) await ownerKV.set("uvt.global", v.global); set({ approved: v.v, draft: null }); } }, L("Roll back to this", "Повернути цю")) : null,
+          if (v.global) {                                                     // keep the replaced global design (audit MEDIUM-4): append-only snapshots
+            const cur = await ownerKV.get("uvt.global"); const hist = (await ownerKV.get("uvt.global.history")) || [];
+            if (cur && JSON.stringify(cur) !== JSON.stringify(v.global)) { hist.push({ at: new Date().toISOString(), reason: `before rollback of ${p} to v${v.v}`, global: cur }); await ownerKV.set("uvt.global.history", hist); }
+            await ownerKV.set("uvt.global", v.global);
+          }
+          set({ approved: v.v, draft: null }); } }, L("Roll back to this", "Повернути цю") + (v.global ? L(" (incl. design of all pages)", " (разом із дизайном усіх сторінок)") : "")) : null,
           h("button", { class: "btn", onclick: () => download(new Blob([JSON.stringify(v.spec, null, 1)], { type: "application/json" }), `${p}.json`) }, L("Export", "Експорт")))))) : null,
       h("div", { class: "c-row", style: "margin-top:6px" }, h("a", { class: "btn", style: "display:inline-flex;align-items:center", href: BASE + pagePath(p) }, L("Open page", "Відкрити сторінку")),
         rec?.draft ? h("button", { class: "btn", onclick: () => set({ draft: null }) }, L("Discard draft", "Скасувати чернетку")) : null)));
