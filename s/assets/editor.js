@@ -1,6 +1,6 @@
 // Owner design editor. Loaded only when the server says the signed-in user is the owner (rpc is_owner).
 // It edits the same PageSpec the site renders; every change is a validated patch (patch.js). No code can be injected.
-import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS } from "./core.js";
+import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, PALETTE, TOKEN_COLORS, contrast, rgbToHex } from "./core.js";
 import { clone, applyPatch, applyGlobal, parseCommand, countType, TEXT_PROPS, LINK_PROPS, ADDABLE, CONTAINERS } from "./patch.js";
 
 const PAGES = ["home", "tools", "photo", "audio", "thumbnail", "motion", "catalog", "gallery", "account", "owner"];
@@ -125,6 +125,7 @@ function dragResize(handle, el) {
 // ---------- style change through the chosen scope
 function setStyle(key, value) {
   const c = findComp(S.spec, S.sel)?.c; if (!c) return;
+  if (!contrastOk(key, value)) return;
   if (S.scope === "el") return tryPatch([{ op: "style", id: c.id, key, value }], key);
   if (S.scope === "page") return tryPatch([{ op: "typeStyle", type: c.type, key, value }], key);
   S.pending = { ...(S.pending || {}), [key]: value }; panel();                   // all pages: staged, applied only after the impact preview
@@ -140,7 +141,29 @@ function row(label, ...kids) { return h("div", { class: "row" }, h("label", {}, 
 function sel(val, opts, on) { return h("select", { onchange: e => on(e.target.value) }, opts.map(([v, l]) => h("option", { value: v, selected: String(v) === String(val) }, l))); }
 function range(val, [a, b], on, step = 1) { const o = h("output", {}, val ?? "—"); const i = h("input", { type: "range", min: a, max: b, step, value: val ?? a,
   oninput: e => { o.textContent = e.target.value; }, onchange: e => on(+e.target.value) }); return [i, o]; }
-function color(val, on) { return [h("input", { type: "color", value: val || "#000000", onchange: e => on(e.target.value) }), sb("∅", () => on(null), { title: L("Clear", "Очистити") })]; }
+// Colour choice = swatches of the agreed palette only (no free colour picker). `allowed` narrows it (theme tokens).
+function color(val, on, allowed) {
+  const cur = String(val || "").toLowerCase();
+  const sw = PALETTE.filter(([hx]) => !allowed || allowed.includes(hx)).map(([hx, tok, en, uk]) => h("button", { type: "button", class: "ed-sw", style: `--sw:${hx}`,
+    title: `${L(en, uk)} · ${tok} · ${hx}`, "aria-label": `${L(en, uk)} ${hx}`, "aria-pressed": String(cur === hx), onclick: () => on(hx) }));
+  return [h("div", { class: "ed-sws" }, ...sw), sb("∅", () => on(null), { title: L("Clear", "Очистити"), "aria-label": L("Clear", "Очистити") })];
+}
+// WCAG 2.x guard for text/background pairs: the counterpart colour is read from the rendered element
+// (walking up to the first non-transparent background; the page background is black).
+const MIN_CONTRAST = 4.5;
+function shownBg(el) {
+  for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const b = getComputedStyle(n).backgroundColor; const a = b.match(/rgba?\([^)]*,\s*([\d.]+)\)/); if (b && b !== "transparent" && !(b.startsWith("rgba") && a && +a[1] === 0)) return rgbToHex(b); }
+  return "#000000";
+}
+function contrastOk(key, value) {
+  if (value == null || (key !== "color" && key !== "background")) return true;
+  const el = selEl(); if (!el) return true;
+  const fg = key === "color" ? value : rgbToHex(getComputedStyle(el).color) || "#ffffff";
+  const bg = key === "background" ? value : shownBg(el);
+  const r = contrast(fg, bg); if (r >= MIN_CONTRAST) return true;
+  setStatus("⚠️ " + L(`Contrast ${r}:1 is below ${MIN_CONTRAST}:1 (text ${fg} on ${bg}). Not applied.`, `Контраст ${r}:1 нижчий за ${MIN_CONTRAST}:1 (текст ${fg} на ${bg}). Не застосовано.`));
+  return false;
+}
 
 function panel() {
   if (!S.on) return;
@@ -183,7 +206,7 @@ function panel() {
     parts.push(h("p", { class: "note" }, L("Tap any element to select it. Theme below changes all pages (after the impact preview).", "Торкніться елемента, щоб вибрати. Тема нижче змінює всі сторінки (після попереднього перегляду впливу).")));
     const tk = { ...(S.global.tokens || {}) };
     const tok = (k, v) => tryPatch([{ op: "token", key: k, value: v, global: true }], "theme");
-    parts.push(row(L("Accent", "Акцент"), ...color(tk.accent, v => tok("accent", v))), row(L("Background", "Фон"), ...color(tk.bg, v => tok("bg", v))), row(L("Text", "Текст"), ...color(tk.fg, v => tok("fg", v))));
+    parts.push(row(L("Accent", "Акцент"), ...color(tk.accent, v => tok("accent", v), TOKEN_COLORS.accent)), row(L("Background", "Фон"), ...color(tk.bg, v => tok("bg", v), TOKEN_COLORS.bg)), row(L("Text", "Текст"), ...color(tk.fg, v => tok("fg", v), TOKEN_COLORS.fg)));
     parts.push(row(L("Corner radius", "Заокруглення"), ...range(tk.radius, [0, 40], v => tok("radius", v))), row(L("Font", "Шрифт"), sel(tk.font ?? "", [["", "—"], ["system", "System"], ["serif", "Serif"], ["mono", "Mono"], ["rounded", "Rounded"]], v => tok("font", v || null))));
   }
   const addT = h("select", {}, Object.keys(ADDABLE).map(k => h("option", { value: k }, k)));
@@ -247,7 +270,8 @@ function commandBox(c) {
     const req = { id: "req-" + Date.now().toString(36), at: new Date().toISOString(), kind: "command", page: S.page, target: target?.id || null, text, understood: r.understood, ops: r.ops, base };
     if (!r.ops.length) {
       req.status = "waiting"; req.executor = "manual-claude-bridge"; await logReq(req);
-      out.replaceChildren(h("p", { class: "note" }, r.needsTarget ? L("Select an element first (or say “all buttons …”).", "Спершу виберіть елемент (або скажіть «усі кнопки …»).")
+      out.replaceChildren(h("p", { class: "note" }, r.refused ? L(`“${r.refused}” is outside the agreed palette (black, white, gray, blue, green, red). Nothing changed; saved as a request.`, `«${r.refused}» поза погодженою палітрою (чорний, білий, сірий, синій, зелений, червоний). Нічого не змінено; збережено як запит.`)
+        : r.needsTarget ? L("Select an element first (or say “all buttons …”).", "Спершу виберіть елемент (або скажіть «усі кнопки …»).")
         : L("Not a simple design change. Saved as a request: waiting for the executor (manual Claude bridge). See Owner → Requests.", "Це не проста зміна дизайну. Збережено як запит: очікує виконавця (ручний міст Claude). Див. Власник → Запити.")));
       return;
     }

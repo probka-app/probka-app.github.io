@@ -1,5 +1,6 @@
 // YuVi Studio (clean) — core: config, i18n, auth, PageSpec renderer, shell.
 // One renderer is used by the public site and by the owner's design editor.
+import { iconSvg } from "./ds/icons.js";
 export const BASE = new URL("../", import.meta.url).pathname;           // "/s/"
 export const CFG = {
   url: "https://zgkrtlpgozqjrmxbksld.supabase.co",
@@ -35,6 +36,9 @@ export function download(blob, name) {
 // ---------- i18n (EN / UK)
 export let LANG = store.get("ys.lang") || ((navigator.language || "en").toLowerCase().startsWith("uk") ? "uk" : "en");
 export const t = v => (v && typeof v === "object" && !Array.isArray(v)) ? (v[LANG] ?? v.en ?? v.uk ?? "") : (v ?? "");
+// DS icon (SVG, neutral colour); legacy emoji names map to the nearest DS icon
+export function svg(name) { const w = document.createElement("span"); w.className = "ic"; w.style.lineHeight = "0"; w.innerHTML = iconSvg(name); return w; }
+export function icon(name) { const d = svg(name); d.className = "ico"; d.setAttribute("aria-hidden", "true"); return d; }
 export const L = (en, uk) => (LANG === "uk" ? uk : en);
 export function setLang(l) { LANG = l; store.set("ys.lang", l); document.documentElement.lang = l; boot(true); }
 
@@ -80,9 +84,23 @@ export const STYLE_KEYS = {
 export const TOOL_ACTIONS = ["photo", "audio", "thumbnail", "motion", "catalog", "gallery", "account", "owner"];
 const FONTS = { system: "var(--font)", serif: "Georgia, 'Times New Roman', serif", mono: "ui-monospace, Menlo, monospace", rounded: "ui-rounded, 'SF Pro Rounded', system-ui, sans-serif" };
 
+// The only colours a PageSpec may use: the YuVi DS v0.1 palette (UVT-CTX-0009: black, white, gray, blue, green, red).
+// Shades are owner-acceptance CANDIDATES (ds/tokens.css). Anything else is rejected by the validator, so neither the editor,
+// a text command, an old draft nor an imported spec can bring back an off-palette colour such as the previous gold.
+export const PALETTE = [
+  ["#000000", "bg", "Black", "Чорний"], ["#101010", "surface-1", "Surface 1", "Поверхня 1"], ["#181818", "surface-2", "Surface 2", "Поверхня 2"],
+  ["#292929", "border", "Line", "Лінія"], ["#ffffff", "text", "White", "Білий"], ["#a3a3a3", "text-2", "Gray", "Сірий"], ["#767676", "text-3", "Gray 2", "Сірий 2"],
+  ["#60a5fa", "action", "Blue", "Синій"], ["#4ade80", "success", "Green", "Зелений"], ["#f87171", "danger", "Red", "Червоний"],
+];
+const PAL = new Set(PALETTE.map(p => p[0]));
+export const inPalette = v => typeof v === "string" && PAL.has(v.toLowerCase());
+const lum = hx => { const c = [1, 3, 5].map(i => parseInt(hx.slice(i, i + 2), 16) / 255).map(x => x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+export function contrast(a, b) { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return Math.round(((x + 0.05) / (y + 0.05)) * 100) / 100; }   // WCAG 2.x ratio
+export const rgbToHex = s => { const m = String(s).match(/\d+(\.\d+)?/g); return m && m.length >= 3 ? "#" + m.slice(0, 3).map(n => (+n).toString(16).padStart(2, "0")).join("") : null; };
+
 export function validStyle(k, v) {
   const r = STYLE_KEYS[k]; if (!r) return false;
-  if (r === "color") return typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+  if (r === "color") return inPalette(v);
   if (r === "bool") return typeof v === "boolean";
   if (Array.isArray(r) && typeof r[0] === "number") return typeof v === "number" && v >= r[0] && v <= r[1];
   return r.includes(v);
@@ -109,12 +127,14 @@ function applyStyle(el, st = {}, typeSt = {}) {
     else if (k === "hidden" && v) el.dataset.hidden = "1";
   }
 }
+// theme tokens are narrower still: the background stays black/near-black, text white/gray, the accent one of the semantic colours
+export const TOKEN_COLORS = { bg: ["#000000", "#101010"], fg: ["#ffffff", "#a3a3a3"], accent: ["#60a5fa", "#4ade80", "#f87171", "#ffffff"] };
 export function applyTokens(tokens = {}) {
   const r = document.documentElement.style;
   for (const k of ["--accent", "--bg", "--fg", "--radius", "--font"]) r.removeProperty(k);
-  if (/^#[0-9a-f]{6}$/i.test(tokens.accent || "")) r.setProperty("--accent", tokens.accent);
-  if (/^#[0-9a-f]{6}$/i.test(tokens.bg || "")) r.setProperty("--bg", tokens.bg);
-  if (/^#[0-9a-f]{6}$/i.test(tokens.fg || "")) r.setProperty("--fg", tokens.fg);
+  if (TOKEN_COLORS.accent.includes(String(tokens.accent).toLowerCase())) r.setProperty("--accent", tokens.accent);
+  if (TOKEN_COLORS.bg.includes(String(tokens.bg).toLowerCase())) r.setProperty("--bg", tokens.bg);
+  if (TOKEN_COLORS.fg.includes(String(tokens.fg).toLowerCase())) r.setProperty("--fg", tokens.fg);
   if (typeof tokens.radius === "number" && tokens.radius >= 0 && tokens.radius <= 40) r.setProperty("--radius", tokens.radius + "px");
   if (FONTS[tokens.font]) r.setProperty("--font", FONTS[tokens.font]);
 }
@@ -129,9 +149,9 @@ export function renderComponent(c, ctx) {
     case "heading": el = h("h2", { class: "c-heading" }, t(p.text)); break;
     case "text": el = h("p", { class: "c-text" }, t(p.text)); break;
     case "button": el = h("a", { class: "c-button" + (p.variant === "primary" ? " primary" : ""), href: safeHref(p.href) }, t(p.text)); break;
-    case "grid": el = h("div", { class: "c-grid" }, (c.children || []).map(k => renderComponent(k, ctx))); break;
+    case "grid": el = h("div", { class: "c-grid compact" }, (c.children || []).map(k => renderComponent(k, ctx))); break;
     case "card": el = h(p.href ? "a" : "div", { class: "c-card", href: p.href ? safeHref(p.href) : null },
-      p.icon ? h("div", { class: "ico", "aria-hidden": "true" }, String(p.icon).slice(0, 4)) : null, h("h3", {}, t(p.title)), h("p", {}, t(p.text)),
+      p.icon ? icon(p.icon) : null, h("h3", {}, t(p.title)), h("p", {}, t(p.text)),
       p.badge ? h("span", { class: "badge " + (["ok", "warn", "bad"].includes(p.tone) ? p.tone : "") }, t(p.badge)) : null); break;
     case "image": el = h("figure", { class: "c-image", style: "margin:0" }, h("img", { src: safeHref(p.src), alt: t(p.alt), loading: "lazy" })); break;
     case "tool": el = h("div", { class: "c-tool" }); if (TOOL_ACTIONS.includes(p.action)) ctx.tools.push([el, p.action, p]); break;
@@ -173,8 +193,8 @@ export async function specHash(spec) {
 
 // ---------- shell
 const NAV = [
-  ["", "🏠", "Home", "Головна"], ["tools/", "🧰", "Free tools", "Інструменти"], ["catalog/", "🧪", "Technologies", "Технології"],
-  ["gallery/", "🎞️", "Gallery", "Галерея"], ["account/", "👤", "Account", "Кабінет"],
+  ["", "home", "Home", "Головна"], ["tools/", "tools", "Free tools", "Інструменти"], ["catalog/", "lab", "Technologies", "Технології"],
+  ["gallery/", "film", "Gallery", "Галерея"], ["account/", "user", "Account", "Кабінет"],
 ];
 function shell(page) {
   const here = location.pathname;
@@ -184,7 +204,7 @@ function shell(page) {
     h("nav", { "aria-label": "main" }, NAV.map(([p, , en, uk]) => h("a", { href: BASE + p, "aria-current": cur(p) }, L(en, uk)))),
     h("button", { class: "chip", onclick: () => setLang(LANG === "uk" ? "en" : "uk"), "aria-label": "language" }, LANG === "uk" ? "EN" : "UA"),
     auth.owner ? h("a", { class: "chip", href: BASE + "owner/" }, L("Owner", "Власник")) : null));
-  const tab = h("nav", { class: "tabbar", "aria-label": "tabs" }, NAV.map(([p, i, en, uk]) => h("a", { href: BASE + p, "aria-current": cur(p) }, h("span", {}, i), L(en, uk))));
+  const tab = h("nav", { class: "tabbar", "aria-label": "tabs" }, NAV.map(([p, i, en, uk]) => h("a", { href: BASE + p, "aria-current": cur(p) }, svg(i), L(en, uk))));
   return { top, tab };
 }
 

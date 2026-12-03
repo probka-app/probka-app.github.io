@@ -24,7 +24,7 @@
      "id": "card-photo",
      "type": "card",
      "props": {
-      "icon": "🖼️",
+      "icon": "image",
       "title": {
        "en": "Photo tools",
        "uk": "Фото-інструменти"
@@ -45,7 +45,7 @@
      "id": "card-audio",
      "type": "card",
      "props": {
-      "icon": "🎚️",
+      "icon": "wave",
       "title": {
        "en": "Audio trim",
        "uk": "Обрізка аудіо"
@@ -66,7 +66,7 @@
      "id": "card-thumbnail",
      "type": "card",
      "props": {
-      "icon": "🔍",
+      "icon": "frame",
       "title": {
        "en": "YouTube thumbnail preview",
        "uk": "Прев'ю обкладинки YouTube"
@@ -87,7 +87,7 @@
      "id": "card-motion",
      "type": "card",
      "props": {
-      "icon": "🎥",
+      "icon": "clip",
       "title": {
        "en": "Photo → 5–8 s clip",
        "uk": "Фото → кліп 5–8 с"

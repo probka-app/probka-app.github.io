@@ -10,9 +10,6 @@
      "en": "YouTube thumbnail preview and compare",
      "uk": "Перегляд і порівняння обкладинок YouTube"
     }
-   },
-   "style": {
-    "fontSize": 30
    }
   },
   {
@@ -41,9 +38,6 @@
      "uk": "Інші безкоштовні інструменти"
     },
     "href": "/s/tools/"
-   },
-   "style": {
-    "padding": 0
    }
   },
   {
