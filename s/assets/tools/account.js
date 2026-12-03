@@ -23,7 +23,7 @@ export async function mount(root) {
       try { await auth.signIn(email.value.trim(), pass.value); location.reload(); } catch (x) { err.textContent = x.message; b.disabled = false; }
     } }, h("label", {}, L("Email", "Пошта")), email, h("label", {}, L("Password", "Пароль")), pass, err,
       h("button", { class: "btn primary", style: "margin-top:12px" }, L("Sign in", "Увійти")));
-    for (const i of [email, pass]) i.className = "", i.style.cssText = "width:100%;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:10px 12px";
+    for (const i of [email, pass]) i.className = "", i.style.cssText = "width:100%;background:var(--field);border:1px solid var(--control-line);border-radius:12px;padding:10px 12px";
     box.replaceChildren(h("p", { class: "note" }, L("Free tools work without an account. Sign in with your existing YuVi account.", "Безкоштовні інструменти працюють без акаунта. Увійдіть наявним акаунтом YuVi.")), form,
       h("p", { class: "note" }, L("No account or forgot the password? Use the main site: ", "Немає акаунта чи забули пароль? Скористайтеся основним сайтом: "), h("a", { href: "/" }, "studio.yuvi.life")));
   };

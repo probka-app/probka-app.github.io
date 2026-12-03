@@ -1,10 +1,10 @@
 // Owner design editor. Loaded only when the server says the signed-in user is the owner (rpc is_owner).
 // It edits the same PageSpec the site renders; every change is a validated patch (patch.js). No code can be injected.
-import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, PALETTE, TOKEN_COLORS, contrast, rgbToHex } from "./core.js";
+import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, PALETTE, TOKEN_COLORS, contrast, rgbToHex, svg } from "./core.js";
 import { clone, applyPatch, applyGlobal, parseCommand, countType, TEXT_PROPS, LINK_PROPS, ADDABLE, CONTAINERS } from "./patch.js";
 
 const PAGES = ["home", "tools", "photo", "audio", "thumbnail", "motion", "catalog", "gallery", "account", "owner"];
-const DEVICES = [["📱", 390], ["▭", 820], ["🖥", 1280]];
+const DEVICES = [["390", 390], ["820", 820], ["1280", 1280]];   // preview widths, px
 const TN = { hero: ["hero blocks", "головні блоки"], section: ["sections", "секції"], heading: ["headings", "заголовки"], text: ["texts", "тексти"], button: ["buttons", "кнопки"],
   grid: ["grids", "сітки"], card: ["cards", "картки"], image: ["images", "зображення"], tool: ["tools", "інструменти"], footer: ["footers", "підвали"] };
 const tn = ty => L(...(TN[ty] || [ty, ty]));
@@ -15,7 +15,7 @@ export function attach({ page, spec, global, source, root }) {
     hist: [], fut: [], scope: "el", rec: null, saveT: 0, status: "", others: null, pending: null };
   S.base = mergeGlobal(clone(spec), global);
   loadRec().catch(() => setStatus("⚠️ " + L("Version history not loaded yet; saving will retry.", "Історію версій ще не завантажено; збереження спробує ще раз.")));
-  const fab = h("button", { class: "ed-fab", onclick: () => toggle() }, "✏️ " + L("Edit", "Редагувати"));
+  const fab = h("button", { class: "ed-fab", onclick: () => toggle() }, svg("edit"), L("Edit", "Редагувати"));
   S.fab = fab; S.bar = h("div", { class: "ed-bar hidden", role: "dialog", "aria-label": "editor" });
   document.body.append(fab, S.bar);
   root.addEventListener("click", onClick, true);
@@ -31,7 +31,7 @@ async function loadRec() {
 }
 function toggle(on = !S.on) {
   S.on = on; document.body.classList.toggle("ed-on", on); S.bar.classList.toggle("hidden", !on);
-  S.fab.textContent = on ? "✓ " + L("Done", "Готово") : "✏️ " + L("Edit", "Редагувати");
+  S.fab.replaceChildren(svg(on ? "check" : "edit"), on ? L("Done", "Готово") : L("Edit", "Редагувати"));
   if (!on) { S.sel = null; clearHandles(); }
   rerender();
 }
@@ -73,7 +73,12 @@ async function saveNow() {
     S.source = "draft"; setStatus(L("Draft saved ", "Чернетку збережено ") + new Date().toLocaleTimeString().slice(0, 5));
   } catch (e) { setStatus("❌ " + L("Not saved: ", "Не збережено: ") + e.message); }
 }
-function setStatus(x) { S.status = x; const el = S.bar.querySelector("[data-status]"); if (el) el.textContent = x; }
+// Status line. Callers may prefix "⚠️ " (warning) or "❌ " (error); it is shown as a DS icon, never as an emoji.
+function setStatus(x) {
+  S.status = x; const el = S.bar.querySelector("[data-status]"); if (!el) return;
+  const m = /^(⚠️|❌) /.exec(x || ""); el.className = "note" + (m ? " res " + (m[1] === "❌" ? "bad" : "warn") : "");
+  el.replaceChildren(...(m ? [svg(m[1] === "❌" ? "x" : "info"), " " + x.slice(m[0].length)] : [x || ""]));
+}
 
 // ---------- selection, drag to move, drag to resize
 function onClick(e) {
@@ -125,7 +130,7 @@ function dragResize(handle, el) {
 // ---------- style change through the chosen scope
 function setStyle(key, value) {
   const c = findComp(S.spec, S.sel)?.c; if (!c) return;
-  if (!contrastOk(key, value)) return;
+  if (!contrastOk([S.scope === "el" ? { op: "style", id: c.id, key, value } : { op: "typeStyle", type: c.type, key, value }])) return;
   if (S.scope === "el") return tryPatch([{ op: "style", id: c.id, key, value }], key);
   if (S.scope === "page") return tryPatch([{ op: "typeStyle", type: c.type, key, value }], key);
   S.pending = { ...(S.pending || {}), [key]: value }; panel();                   // all pages: staged, applied only after the impact preview
@@ -152,17 +157,36 @@ function color(val, on, allowed) {
 // (walking up to the first non-transparent background; the page background is black).
 const MIN_CONTRAST = 4.5;
 function shownBg(el) {
-  for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const b = getComputedStyle(n).backgroundColor; const a = b.match(/rgba?\([^)]*,\s*([\d.]+)\)/); if (b && b !== "transparent" && !(b.startsWith("rgba") && a && +a[1] === 0)) return rgbToHex(b); }
+  for (let n = el; n && n.nodeType === 1; n = n.parentElement) if (hasBg(n)) return rgbToHex(getComputedStyle(n).backgroundColor);
   return "#000000";
 }
-function contrastOk(key, value) {
-  if (value == null || (key !== "color" && key !== "background")) return true;
-  const el = selEl(); if (!el) return true;
-  const fg = key === "color" ? value : rgbToHex(getComputedStyle(el).color) || "#ffffff";
-  const bg = key === "background" ? value : shownBg(el);
-  const r = contrast(fg, bg); if (r >= MIN_CONTRAST) return true;
-  setStatus("⚠️ " + L(`Contrast ${r}:1 is below ${MIN_CONTRAST}:1 (text ${fg} on ${bg}). Not applied.`, `Контраст ${r}:1 нижчий за ${MIN_CONTRAST}:1 (текст ${fg} на ${bg}). Не застосовано.`));
-  return false;
+const hasBg = n => { const b = getComputedStyle(n).backgroundColor; const a = b.match(/rgba?\([^)]*,\s*([\d.]+)\)/); return b && b !== "transparent" && !(b.startsWith("rgba") && a && +a[1] === 0); };
+// Worst WCAG ratio a colour op would produce on every rendered element it touches (the element and its text-bearing descendants).
+// Elements: style op → that component; typeStyle op → every rendered component of that type on this page.
+function worstContrast(op) {
+  if (op.value == null || (op.key !== "color" && op.key !== "background")) return null;
+  const els = op.op === "style" ? [S.root.querySelector(`[data-cid="${CSS.escape(op.id)}"]`)] : op.op === "typeStyle" ? [...S.root.querySelectorAll(`[data-type="${CSS.escape(op.type)}"]`)] : [];
+  let worst = null;
+  for (const el of els.filter(Boolean)) {
+    const nodes = op.key === "color" ? [el] : [el, ...[...el.querySelectorAll("*")].filter(d => [...d.childNodes].some(c => c.nodeType === 3 && c.textContent.trim())).slice(0, 40)];
+    for (const n of nodes) {
+      const fg = op.key === "color" ? op.value : rgbToHex(getComputedStyle(n).color) || "#ffffff";
+      let bg = null;
+      if (op.key === "background") { for (let m = n; m && m !== el; m = m.parentElement) if (hasBg(m)) { bg = rgbToHex(getComputedStyle(m).backgroundColor); break; } bg = bg || op.value; }
+      else bg = shownBg(el);
+      const r = contrast(fg, bg); if (!worst || r < worst.r) worst = { r, fg, bg };
+    }
+  }
+  return worst;
+}
+// Returns true if every colour op keeps text at >= 4.5:1; otherwise reports the worst pair and returns false.
+function contrastOk(ops, report = setStatus) {
+  for (const op of ops) {
+    const w = worstContrast(op); if (!w || w.r >= MIN_CONTRAST) continue;
+    report("⚠️ " + L(`Contrast ${w.r}:1 is below ${MIN_CONTRAST}:1 (text ${w.fg} on ${w.bg}). Not applied.`, `Контраст ${w.r}:1 нижчий за ${MIN_CONTRAST}:1 (текст ${w.fg} на ${w.bg}). Не застосовано.`));
+    return false;
+  }
+  return true;
 }
 
 function panel() {
@@ -216,6 +240,7 @@ function panel() {
   })));
   parts.push(commandBox(c));
   S.bar.replaceChildren(...parts);
+  if (S.status) setStatus(S.status);
 }
 function highlight(type, scope) { for (const x of S.root.querySelectorAll(".ed-hit")) x.classList.remove("ed-hit"); if (scope !== "el") for (const x of S.root.querySelectorAll(`[data-type="${type}"]`)) x.classList.add("ed-hit"); }
 function impact(c) {
@@ -278,6 +303,7 @@ function commandBox(c) {
     let cand, candG;
     try { const po = r.ops.filter(o => !o.global), go2 = r.ops.filter(o => o.global); cand = po.length ? applyPatch(S.spec, po) : S.spec; candG = go2.length ? applyGlobal(S.global, go2) : S.global; }
     catch (e) { out.replaceChildren(h("p", { class: "err" }, e.message)); return; }
+    let low = null; if (!contrastOk(r.ops, m => { low = m.replace(/^⚠️ /, ""); })) { req.status = "rejected-contrast"; await logReq(req); out.replaceChildren(h("p", { class: "err" }, low)); return; }
     req.status = "proposed"; await logReq(req);
     const after = mergeGlobal(cand, candG);
     out.replaceChildren(h("p", {}, h("b", {}, L("Understood: ", "Зрозуміла так: ")), r.understood),

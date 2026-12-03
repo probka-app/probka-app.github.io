@@ -87,7 +87,7 @@ export function countType(spec, type) { let n = 0; const w = l => l.forEach(c =>
 // Colour words map only to the YuVi DS v0.1 palette (candidates, see ds/tokens.css). Words for colours outside the agreed
 // palette (gold, yellow, orange, purple, pink) map to null: the command is refused with a message instead of guessing.
 const COLORS = [[/червон|\bred\b/, "#f87171"], [/блакит|light blue|cyan/, "#60a5fa"], [/син[іьяюеи]|\bblue\b/, "#60a5fa"], [/зелен|\bgreen\b/, "#4ade80"],
-  [/жовт|золот|yellow|gold/, null], [/біл|white/, "#ffffff"], [/чорн|black/, "#000000"], [/помаранч|оранж|orange/, null],
+  [/жовт|золот|yellow|gold/, null], [/біл(?!ьш)|white/, "#ffffff"], [/чорн|black/, "#000000"], [/помаранч|оранж|orange/, null],
   [/фіолет|purple|violet/, null], [/рожев|pink/, null], [/сір|gr[ae]y/, "#a3a3a3"], [/темн|dark/, "#101010"]];
 const TYPE_WORDS = [[/кнопк|button/, "button"], [/заголов|heading|title/, "heading"], [/картк|card/, "card"], [/футер|підвал|footer/, "footer"], [/зображ|картинк|image|picture/, "image"], [/абзац|paragraph/, "text"]];
 const DEF_SIZE = { hero: 48, heading: 24, text: 16, button: 16, card: 16, footer: 14, image: 16 };

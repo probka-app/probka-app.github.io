@@ -1,6 +1,6 @@
 // Owner cabinet (private). Everything here reads/writes the existing owner-only store (owner_kv RPCs, server checks is_owner()).
 // Nothing private is shipped in this public file: private content lives in the owner's database rows.
-import { h, t, L, BASE, auth, ownerKV, download } from "../core.js";
+import { h, t, L, BASE, auth, ownerKV, download, svg } from "../core.js";
 import { itemCard, badge, STATUS } from "./catalog.js";
 import { run, TESTS } from "./selftest.js";
 
@@ -13,7 +13,7 @@ async function catalogTab(box) {
   const file = h("input", { type: "file", accept: "application/json", style: "display:none", onchange: async e => {
     const f = e.target.files[0]; if (!f) return;
     try { const j = JSON.parse(await f.text()); if (!Array.isArray(j.items)) throw new Error("items[] missing"); await ownerKV.set("uvt.catalog.v1", j); catalogTab(box); }
-    catch (x) { alertBox.textContent = "❌ " + x.message; }
+    catch (x) { alertBox.replaceChildren(svg("x"), " " + x.message); alertBox.className = "note res bad"; }
   } });
   const alertBox = h("p", { class: "note", role: "status" });
   const items = priv?.items || pub.items; const counts = {};
@@ -26,9 +26,9 @@ async function catalogTab(box) {
           "Приватного каталогу ще немає у вашому сховищі. Показано публічну частину. Імпортуйте файл catalog_private.json з файлів проєкту (він лишається приватним у вашому акаунті):")),
     h("div", { class: "c-row" }, h("label", { class: "btn", style: "display:inline-flex;align-items:center" }, file, L("Import catalog file", "Імпортувати файл каталогу"))), alertBox,
     h("div", { class: "c-row", style: "margin:8px 0" }, Object.entries(counts).map(([k, n]) => h("span", {}, badge(k), " ", n))),
-    h("input", { type: "search", placeholder: L("Search…", "Пошук…"), style: "width:100%;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0",
+    h("input", { type: "search", placeholder: L("Search…", "Пошук…"), style: "width:100%;background:var(--field);border:1px solid var(--control-line);border-radius:12px;padding:10px 12px;margin:8px 0",
       oninput: e => { q = e.target.value.toLowerCase(); draw(); } }),
-    h("select", { style: "width:100%;margin-bottom:12px;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:10px", onchange: e => { st = e.target.value; draw(); } },
+    h("select", { style: "width:100%;margin-bottom:12px;background:var(--field);border:1px solid var(--control-line);border-radius:12px;padding:10px", onchange: e => { st = e.target.value; draw(); } },
       h("option", { value: "all" }, L("All statuses", "Усі статуси")), Object.keys(STATUS).map(k => h("option", { value: k }, L(STATUS[k][1], STATUS[k][2])))),
     grid);
   draw();
@@ -37,7 +37,7 @@ async function catalogTab(box) {
 async function requestsTab(box) {
   const list = ((await ownerKV.get("uvt.requests")) || []).slice().reverse();
   const txt = h("textarea", { placeholder: L("Describe a new feature or research task…", "Опишіть нову функцію чи дослідницьке завдання…") });
-  const kind = h("select", { style: "background:var(--field);border:1px solid var(--line);border-radius:12px;padding:10px" },
+  const kind = h("select", { style: "background:var(--field);border:1px solid var(--control-line);border-radius:12px;padding:10px" },
     [["feature", L("New feature", "Нова функція")], ["research", L("Research", "Дослідження")], ["design", L("Design", "Дизайн")]].map(([v, l]) => h("option", { value: v }, l)));
   const save = async (all) => { await ownerKV.set("uvt.requests", all.slice(-500)); requestsTab(box); };
   box.replaceChildren(
@@ -98,7 +98,7 @@ function testsTab(box) {
   const go = async () => {
     tb.replaceChildren(h("tr", {}, h("th", {}, L("Test", "Тест")), h("th", {}, L("Result", "Результат")), h("th", {}, "ms")));
     for (const k of Object.keys(TESTS)) { const tr = h("tr", {}, h("td", {}, k), h("td", {}, "…"), h("td", {})); tb.append(tr); const r = await run(k);
-      tr.children[1].textContent = (r.ok ? "✅ " : r.skipped ? "⚠️ " : "❌ ") + r.detail; tr.children[2].textContent = r.ms; }
+      tr.children[1].replaceChildren(h("span", { class: "res " + (r.ok ? "ok" : r.skipped ? "warn" : "bad") }, svg(r.ok ? "check" : r.skipped ? "info" : "x"), " " + r.detail)); tr.children[2].textContent = r.ms; }
   };
   box.replaceChildren(h("p", { class: "note" }, L("Runs the real tool code on generated input in this browser. On your iPhone this is the real-device check.", "Запускає справжній код інструментів на згенерованих даних у цьому браузері. На вашому iPhone це перевірка на реальному пристрої.")),
     h("button", { class: "btn primary", onclick: go }, L("Run all self-tests", "Запустити всі самоперевірки")), tb);
@@ -118,7 +118,7 @@ export async function mount(root) {
     history.replaceState(null, "", "#" + tab[0]); box.replaceChildren(h("p", { class: "note" }, L("Loading…", "Завантаження…")));
     Promise.resolve(tab[2](box)).catch(e => box.replaceChildren(h("p", { class: "err" }, e.message))); };
   for (const [k, label] of TABS) { const b = h("button", { type: "button", "data-k": k, onclick: () => open(k) }, label); seg.append(b); }
-  root.append(h("p", { class: "note" }, L("Tip: on any page, tap ✏️ Edit to change the design or give a text command.", "Порада: на будь-якій сторінці натисніть ✏️ Редагувати, щоб змінити дизайн або дати текстову команду.")), seg, box);
+  root.append(h("p", { class: "note" }, L("Tip: on any page, tap Edit to change the design or give a text command.", "Порада: на будь-якій сторінці натисніть «Редагувати», щоб змінити дизайн або дати текстову команду.")), seg, box);
   open(location.hash.slice(1));
   addEventListener("hashchange", () => open(location.hash.slice(1)));
 }

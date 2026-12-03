@@ -37,6 +37,6 @@ export const ICONS = {
 export const EMOJI = { "🏠": "home", "🧰": "tools", "🧪": "lab", "🎞️": "film", "👤": "user", "🖼️": "image", "🎚️": "wave", "🔍": "frame", "🎥": "clip",
   "🗣️": "voice", "✨": "spark", "🎬": "cut", "🪄": "adjust", "💡": "idea", "🏗️": "cube", "🧩": "cube", "✏️": "edit" };
 export function iconSvg(name, cls = "yv-icon") {
-  const k = ICONS[name] ? name : (EMOJI[name] || "dot");
+  const k = Object.hasOwn(ICONS, name) ? name : Object.hasOwn(EMOJI, name) ? EMOJI[name] : "dot";
   return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[k]}</svg>`;
 }
