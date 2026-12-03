@@ -1,6 +1,6 @@
 // Owner design editor. Loaded only when the server says the signed-in user is the owner (rpc is_owner).
 // It edits the same PageSpec the site renders; every change is a validated patch (patch.js). No code can be injected.
-import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, PALETTE, TOKEN_COLORS, contrast, rgbToHex, svg } from "./core.js";
+import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, PALETTE, STYLE_COLORS, svg, contrastAudit, MIN_CONTRAST } from "./core.js";
 import { clone, applyPatch, applyGlobal, parseCommand, countType, TEXT_PROPS, LINK_PROPS, ADDABLE, CONTAINERS } from "./patch.js";
 
 const PAGES = ["home", "tools", "photo", "audio", "thumbnail", "motion", "catalog", "gallery", "account", "owner"];
@@ -13,7 +13,7 @@ let S = null;
 export function attach({ page, spec, global, source, root }) {
   S = { page, root, source, spec: clone(spec), global: clone(global || { tokens: {}, typeStyles: {} }), base: null, sel: null, on: false,
     hist: [], fut: [], scope: "el", rec: null, saveT: 0, status: "", others: null, pending: null };
-  S.base = mergeGlobal(clone(spec), global);
+  S.base = mergeGlobal(clone(spec), global); S.global0 = clone(S.global);       // what was approved/loaded: the audit baseline for approval
   loadRec().catch(() => setStatus("⚠️ " + L("Version history not loaded yet; saving will retry.", "Історію версій ще не завантажено; збереження спробує ще раз.")));
   const fab = h("button", { class: "ed-fab", onclick: () => toggle() }, svg("edit"), L("Edit", "Редагувати"));
   S.fab = fab; S.bar = h("div", { class: "ed-bar hidden", role: "dialog", "aria-label": "editor" });
@@ -52,11 +52,50 @@ function commit(spec, global = S.global, label = "") {
 }
 function undo() { const p = S.hist.pop(); if (!p) return; S.fut.push({ spec: S.spec, global: S.global }); const g = p.global !== S.global; S.spec = p.spec; S.global = p.global; rerender(); scheduleSave(g); }
 function redo() { const n = S.fut.pop(); if (!n) return; S.hist.push({ spec: S.spec, global: S.global }); const g = n.global !== S.global; S.spec = n.spec; S.global = n.global; rerender(); scheduleSave(g); }
-function tryPatch(ops, label) {
-  try {
-    const pageOps = ops.filter(o => !o.global), globOps = ops.filter(o => o.global);
-    commit(pageOps.length ? applyPatch(S.spec, pageOps) : S.spec, globOps.length ? applyGlobal(S.global, globOps) : S.global, label);
-  } catch (e) { setStatus("❌ " + e.message); }
+// Every editor change goes through here: build the candidate, audit contrast on every page it affects, then commit.
+function candidate(ops) {
+  const pageOps = ops.filter(o => !o.global), globOps = ops.filter(o => o.global);
+  return { spec: pageOps.length ? applyPatch(S.spec, pageOps) : S.spec, global: globOps.length ? applyGlobal(S.global, globOps) : S.global, globalChanged: globOps.length > 0 };
+}
+async function tryPatch(ops, label) {
+  let cand; try { cand = candidate(ops); } catch (e) { setStatus("❌ " + e.message); return false; }
+  const bad = await auditChange(cand.spec, cand.global, cand.globalChanged);
+  if (bad) { setStatus("⚠️ " + bad); return false; }
+  commit(cand.spec, cand.global, label); return true;
+}
+
+// ---------- contrast audit on all dependent pages (before applying, approving or rolling back)
+// Other pages are checked as the owner sees them (draft, else approved private version, else public spec).
+async function pageSpecs() {
+  if (S.others) return S.others;
+  const o = {};
+  await Promise.all(PAGES.filter(p => p !== S.page).map(async p => {
+    try { const rec = await ownerKV.get("uvt.page." + p); const pick = rec?.draft || (rec?.versions || []).find(v => v.v === rec.approved)?.spec; if (pick?.components) { o[p] = pick; return; } } catch {}
+    try { o[p] = await (await fetch(BASE + "specs/" + p + ".json")).json(); } catch {}
+  }));
+  return (S.others = o);
+}
+const failKey = f => [f.cid, f.text, f.fg, f.bg].join("|");
+// A change may not create a new text/background pair below 4.5:1 on any page it reaches. Pairs that already failed before
+// the change are reported by the audit tool but do not block (they are not caused by this change).
+// `since`: "edit" compares with the current draft. "approval" compares with the PUBLIC spec of each page (no owner design):
+// an approved version may not have any low-contrast pair that the public site does not already have.
+const pub = {};
+async function publicSpec(p) { return pub[p] || (pub[p] = (await fetch(BASE + "specs/" + p + ".json")).json()); }
+async function auditChange(spec, global, allPages, since = "edit") {
+  const before = async (p, sp) => since === "approval" ? publicSpec(p) : mergeGlobal(sp, S.global);
+  const pages = [[S.page, spec, await before(S.page, S.spec)]];
+  if (allPages) for (const [p, sp] of Object.entries(await pageSpecs())) pages.push([p, sp, await before(p, sp)]);
+  for (const [p, after, beforeMerged] of pages) {
+    const before = new Set(contrastAudit(beforeMerged).map(failKey));
+    const fresh = contrastAudit(mergeGlobal(after, global)).filter(f => !before.has(failKey(f)));
+    if (fresh.length) {
+      const f = fresh.sort((a, b) => a.r - b.r)[0];
+      return L(`Not applied: contrast ${f.r}:1 < ${MIN_CONTRAST}:1 on page “${p}” (${f.type || "text"} “${f.text}”, ${f.fg} on ${f.bg}); ${fresh.length} place(s) in total.`,
+        `Не застосовано: контраст ${f.r}:1 < ${MIN_CONTRAST}:1 на сторінці «${p}» (${f.type || "текст"} «${f.text}», ${f.fg} на ${f.bg}); усього місць: ${fresh.length}.`);
+    }
+  }
+  return null;
 }
 
 // ---------- autosave (draft) to the owner store + local backup
@@ -70,13 +109,13 @@ async function saveNow() {
     const rec = await loadRec(); rec.draft = S.spec; rec.draftAt = new Date().toISOString(); S.rec = rec;
     await ownerKV.set("uvt.page." + S.page, rec);
     if (globalDirty) { await ownerKV.set("uvt.global", S.global); globalDirty = false; }
-    S.source = "draft"; setStatus(L("Draft saved ", "Чернетку збережено ") + new Date().toLocaleTimeString().slice(0, 5));
+    S.source = "draft"; if (Date.now() - (S.warnAt || 0) > 8000) setStatus(L("Draft saved ", "Чернетку збережено ") + new Date().toLocaleTimeString().slice(0, 5));   // a fresh warning stays visible
   } catch (e) { setStatus("❌ " + L("Not saved: ", "Не збережено: ") + e.message); }
 }
 // Status line. Callers may prefix "⚠️ " (warning) or "❌ " (error); it is shown as a DS icon, never as an emoji.
 function setStatus(x) {
-  S.status = x; const el = S.bar.querySelector("[data-status]"); if (!el) return;
-  const m = /^(⚠️|❌) /.exec(x || ""); el.className = "note" + (m ? " res " + (m[1] === "❌" ? "bad" : "warn") : "");
+  const m = /^(⚠️|❌) /.exec(x || ""); if (m) S.warnAt = Date.now();
+  S.status = x; const el = S.bar.querySelector("[data-status]"); if (!el) return; el.className = "note" + (m ? " res " + (m[1] === "❌" ? "bad" : "warn") : "");
   el.replaceChildren(...(m ? [svg(m[1] === "❌" ? "x" : "info"), " " + x.slice(m[0].length)] : [x || ""]));
 }
 
@@ -130,14 +169,15 @@ function dragResize(handle, el) {
 // ---------- style change through the chosen scope
 function setStyle(key, value) {
   const c = findComp(S.spec, S.sel)?.c; if (!c) return;
-  if (!contrastOk([S.scope === "el" ? { op: "style", id: c.id, key, value } : { op: "typeStyle", type: c.type, key, value }])) return;
   if (S.scope === "el") return tryPatch([{ op: "style", id: c.id, key, value }], key);
   if (S.scope === "page") return tryPatch([{ op: "typeStyle", type: c.type, key, value }], key);
-  S.pending = { ...(S.pending || {}), [key]: value }; panel();                   // all pages: staged, applied only after the impact preview
+  // all pages: staged, applied only after the impact preview; audited on every page already when staged, and again on apply
+  const next = { ...(S.pending || {}), [key]: value };
+  let cand; try { cand = candidate(Object.entries(next).map(([k, v]) => ({ op: "typeStyle", type: c.type, key: k, value: v, global: true }))); } catch (e) { setStatus("❌ " + e.message); return; }
+  return auditChange(cand.spec, cand.global, true).then(bad => { if (bad) { setStatus("⚠️ " + bad); panel(); return; } S.pending = next; panel(); });
 }
 async function othersCount(type) {
-  if (!S.others) { S.others = {}; await Promise.all(PAGES.filter(p => p !== S.page).map(async p => { try { S.others[p] = await (await fetch(BASE + "specs/" + p + ".json")).json(); } catch {} })); }
-  return Object.values(S.others).reduce((n, sp) => n + countType(sp, type), 0);
+  return Object.values(await pageSpecs()).reduce((n, sp) => n + countType(sp, type), 0);
 }
 
 // ---------- panel
@@ -147,48 +187,12 @@ function sel(val, opts, on) { return h("select", { onchange: e => on(e.target.va
 function range(val, [a, b], on, step = 1) { const o = h("output", {}, val ?? "—"); const i = h("input", { type: "range", min: a, max: b, step, value: val ?? a,
   oninput: e => { o.textContent = e.target.value; }, onchange: e => on(+e.target.value) }); return [i, o]; }
 // Colour choice = swatches of the agreed palette only (no free colour picker). `allowed` narrows it (theme tokens).
-function color(val, on, allowed) {
+function color(val, on, allowed = STYLE_COLORS) {
   const cur = String(val || "").toLowerCase();
-  const sw = PALETTE.filter(([hx]) => !allowed || allowed.includes(hx)).map(([hx, tok, en, uk]) => h("button", { type: "button", class: "ed-sw", style: `--sw:${hx}`,
+  const sw = PALETTE.filter(([hx]) => allowed.includes(hx)).map(([hx, tok, en, uk]) => h("button", { type: "button", class: "ed-sw", style: `--sw:${hx}`,
     title: `${L(en, uk)} · ${tok} · ${hx}`, "aria-label": `${L(en, uk)} ${hx}`, "aria-pressed": String(cur === hx), onclick: () => on(hx) }));
   return [h("div", { class: "ed-sws" }, ...sw), sb("∅", () => on(null), { title: L("Clear", "Очистити"), "aria-label": L("Clear", "Очистити") })];
 }
-// WCAG 2.x guard for text/background pairs: the counterpart colour is read from the rendered element
-// (walking up to the first non-transparent background; the page background is black).
-const MIN_CONTRAST = 4.5;
-function shownBg(el) {
-  for (let n = el; n && n.nodeType === 1; n = n.parentElement) if (hasBg(n)) return rgbToHex(getComputedStyle(n).backgroundColor);
-  return "#000000";
-}
-const hasBg = n => { const b = getComputedStyle(n).backgroundColor; const a = b.match(/rgba?\([^)]*,\s*([\d.]+)\)/); return b && b !== "transparent" && !(b.startsWith("rgba") && a && +a[1] === 0); };
-// Worst WCAG ratio a colour op would produce on every rendered element it touches (the element and its text-bearing descendants).
-// Elements: style op → that component; typeStyle op → every rendered component of that type on this page.
-function worstContrast(op) {
-  if (op.value == null || (op.key !== "color" && op.key !== "background")) return null;
-  const els = op.op === "style" ? [S.root.querySelector(`[data-cid="${CSS.escape(op.id)}"]`)] : op.op === "typeStyle" ? [...S.root.querySelectorAll(`[data-type="${CSS.escape(op.type)}"]`)] : [];
-  let worst = null;
-  for (const el of els.filter(Boolean)) {
-    const nodes = op.key === "color" ? [el] : [el, ...[...el.querySelectorAll("*")].filter(d => [...d.childNodes].some(c => c.nodeType === 3 && c.textContent.trim())).slice(0, 40)];
-    for (const n of nodes) {
-      const fg = op.key === "color" ? op.value : rgbToHex(getComputedStyle(n).color) || "#ffffff";
-      let bg = null;
-      if (op.key === "background") { for (let m = n; m && m !== el; m = m.parentElement) if (hasBg(m)) { bg = rgbToHex(getComputedStyle(m).backgroundColor); break; } bg = bg || op.value; }
-      else bg = shownBg(el);
-      const r = contrast(fg, bg); if (!worst || r < worst.r) worst = { r, fg, bg };
-    }
-  }
-  return worst;
-}
-// Returns true if every colour op keeps text at >= 4.5:1; otherwise reports the worst pair and returns false.
-function contrastOk(ops, report = setStatus) {
-  for (const op of ops) {
-    const w = worstContrast(op); if (!w || w.r >= MIN_CONTRAST) continue;
-    report("⚠️ " + L(`Contrast ${w.r}:1 is below ${MIN_CONTRAST}:1 (text ${w.fg} on ${w.bg}). Not applied.`, `Контраст ${w.r}:1 нижчий за ${MIN_CONTRAST}:1 (текст ${w.fg} на ${w.bg}). Не застосовано.`));
-    return false;
-  }
-  return true;
-}
-
 function panel() {
   if (!S.on) return;
   const c = S.sel ? findComp(S.spec, S.sel)?.c : null;
@@ -230,7 +234,8 @@ function panel() {
     parts.push(h("p", { class: "note" }, L("Tap any element to select it. Theme below changes all pages (after the impact preview).", "Торкніться елемента, щоб вибрати. Тема нижче змінює всі сторінки (після попереднього перегляду впливу).")));
     const tk = { ...(S.global.tokens || {}) };
     const tok = (k, v) => tryPatch([{ op: "token", key: k, value: v, global: true }], "theme");
-    parts.push(row(L("Accent", "Акцент"), ...color(tk.accent, v => tok("accent", v), TOKEN_COLORS.accent)), row(L("Background", "Фон"), ...color(tk.bg, v => tok("bg", v), TOKEN_COLORS.bg)), row(L("Text", "Текст"), ...color(tk.fg, v => tok("fg", v), TOKEN_COLORS.fg)));
+    parts.push(h("p", { class: "note" }, svg("info"), " ", L("Theme colours are locked to their meaning: background black, text white, actions blue; green and red only show status. Changing them is a design-system decision, not an editor action.",
+      "Кольори теми закріплені за значенням: фон чорний, текст білий, дії сині; зелений і червоний лише для статусів. Їх зміна — рішення дизайн-системи, а не дія редактора.")));
     parts.push(row(L("Corner radius", "Заокруглення"), ...range(tk.radius, [0, 40], v => tok("radius", v))), row(L("Font", "Шрифт"), sel(tk.font ?? "", [["", "—"], ["system", "System"], ["serif", "Serif"], ["mono", "Mono"], ["rounded", "Rounded"]], v => tok("font", v || null))));
   }
   const addT = h("select", {}, Object.keys(ADDABLE).map(k => h("option", { value: k }, k)));
@@ -273,13 +278,15 @@ function preview(specs, width) {
 // ---------- versions
 async function approve() {
   const note = prompt(L("Version note (optional)", "Примітка до версії (необов'язково)"), S.lastLabel || "") ?? null; if (note === null) return;
+  const bad = await auditChange(S.spec, S.global, JSON.stringify(S.global || {}) !== JSON.stringify(S.global0 || {}), "approval");
+  if (bad) { setStatus("⚠️ " + bad.replace(/^Not applied/, "Not approved").replace(/^Не застосовано/, "Не затверджено")); return; }
   let rec; try { rec = await loadRec(); } catch (e) { setStatus("❌ " + L("Version history could not be read; nothing was changed: ", "Не вдалося прочитати історію версій; нічого не змінено: ") + e.message); return; }
   const vs = rec.versions || [];
   const prev = vs.find(v => v.v === rec.approved); const v = (vs.reduce((m, x) => Math.max(m, x.v), 0)) + 1;
   vs.push({ v, spec: S.spec, global: S.global, at: new Date().toISOString(), note, base: prev ? await specHash(prev.spec) : "public", hash: await specHash(S.spec) });
   rec.versions = vs.slice(-30); rec.approved = v; rec.draft = null; S.rec = rec;
   try { await ownerKV.set("uvt.page." + S.page, rec); if (globalDirty) { await ownerKV.set("uvt.global", S.global); globalDirty = false; }
-    S.base = display(); S.source = "approved"; setStatus(L(`Approved v${v} (private). Public release goes through a release check.`, `Затверджено v${v} (приватно). Публічний випуск — через релізну перевірку.`)); }
+    S.base = display(); S.global0 = clone(S.global); S.source = "approved"; setStatus(L(`Approved v${v} (private). Public release goes through a release check.`, `Затверджено v${v} (приватно). Публічний випуск — через релізну перевірку.`)); }
   catch (e) { setStatus("❌ " + e.message); }
 }
 
@@ -295,15 +302,18 @@ function commandBox(c) {
     const req = { id: "req-" + Date.now().toString(36), at: new Date().toISOString(), kind: "command", page: S.page, target: target?.id || null, text, understood: r.understood, ops: r.ops, base };
     if (!r.ops.length) {
       req.status = "waiting"; req.executor = "manual-claude-bridge"; await logReq(req);
-      out.replaceChildren(h("p", { class: "note" }, r.refused ? L(`“${r.refused}” is outside the agreed palette (black, white, gray, blue, green, red). Nothing changed; saved as a request.`, `«${r.refused}» поза погодженою палітрою (чорний, білий, сірий, синій, зелений, червоний). Нічого не змінено; збережено як запит.`)
+      out.replaceChildren(h("p", { class: "note" }, r.refused ? (r.reason === "semantic" ? L(`“${r.refused}” is reserved for status (success / error), not for design. Nothing changed; saved as a request.`, `«${r.refused}» зарезервовано для статусів (успіх / помилка), а не для оформлення. Нічого не змінено; збережено як запит.`)
+        : r.reason === "locked" ? L(`Theme colours are locked (black background, white text, blue actions). “${r.refused}” was not applied; saved as a request.`, `Кольори теми закріплені (чорний фон, білий текст, сині дії). «${r.refused}» не застосовано; збережено як запит.`)
+        : L(`“${r.refused}” is outside the agreed palette (black, grays, white, blue). Nothing changed; saved as a request.`, `«${r.refused}» поза погодженою палітрою (чорний, сірі, білий, синій). Нічого не змінено; збережено як запит.`))
         : r.needsTarget ? L("Select an element first (or say “all buttons …”).", "Спершу виберіть елемент (або скажіть «усі кнопки …»).")
         : L("Not a simple design change. Saved as a request: waiting for the executor (manual Claude bridge). See Owner → Requests.", "Це не проста зміна дизайну. Збережено як запит: очікує виконавця (ручний міст Claude). Див. Власник → Запити.")));
       return;
     }
-    let cand, candG;
-    try { const po = r.ops.filter(o => !o.global), go2 = r.ops.filter(o => o.global); cand = po.length ? applyPatch(S.spec, po) : S.spec; candG = go2.length ? applyGlobal(S.global, go2) : S.global; }
-    catch (e) { out.replaceChildren(h("p", { class: "err" }, e.message)); return; }
-    let low = null; if (!contrastOk(r.ops, m => { low = m.replace(/^⚠️ /, ""); })) { req.status = "rejected-contrast"; await logReq(req); out.replaceChildren(h("p", { class: "err" }, low)); return; }
+    let k;
+    try { k = candidate(r.ops); } catch (e) { out.replaceChildren(h("p", { class: "err" }, e.message)); return; }
+    const cand = k.spec, candG = k.global;
+    const low = await auditChange(cand, candG, k.globalChanged);
+    if (low) { req.status = "rejected-contrast"; req.audit = low; await logReq(req); out.replaceChildren(h("p", { class: "err" }, low)); return; }
     req.status = "proposed"; await logReq(req);
     const after = mergeGlobal(cand, candG);
     out.replaceChildren(h("p", {}, h("b", {}, L("Understood: ", "Зрозуміла так: ")), r.understood),

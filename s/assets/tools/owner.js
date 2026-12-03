@@ -1,6 +1,6 @@
 // Owner cabinet (private). Everything here reads/writes the existing owner-only store (owner_kv RPCs, server checks is_owner()).
 // Nothing private is shipped in this public file: private content lives in the owner's database rows.
-import { h, t, L, BASE, auth, ownerKV, download, svg } from "../core.js";
+import { h, t, L, BASE, auth, ownerKV, download, svg, contrastAudit, mergeGlobal, MIN_CONTRAST } from "../core.js";
 import { itemCard, badge, STATUS } from "./catalog.js";
 import { run, TESTS } from "./selftest.js";
 
@@ -69,13 +69,33 @@ async function versionsTab(box) {
       h("p", { class: "note" }, rec ? L(`Approved: v${rec.approved ?? "—"} · versions: ${vs.length} · draft: ${rec.draft ? "yes" : "no"}`, `Затверджено: v${rec.approved ?? "—"} · версій: ${vs.length} · чернетка: ${rec.draft ? "так" : "ні"}`)
         : L("Public version only (no private versions yet).", "Лише публічна версія (приватних ще немає).")),
       vs.length ? h("table", { class: "table" }, vs.slice().reverse().map(v => h("tr", {}, h("td", {}, "v" + v.v + (v.v === rec.approved ? " ✓" : "")), h("td", {}, when(v.at)), h("td", {}, v.note || ""),
-        h("td", {}, v.v !== rec.approved ? h("button", { class: "btn", onclick: async () => { if (v.global) await ownerKV.set("uvt.global", v.global); set({ approved: v.v, draft: null }); } }, L("Roll back to this", "Повернути цю")) : null,
+        h("td", {}, v.v !== rec.approved ? h("button", { class: "btn", onclick: async e => {
+          const bad = await rollbackAudit(p, v); if (bad) { e.target.closest(".tool").append(h("p", { class: "note res warn", role: "status" }, svg("info"), " ", bad)); return; }
+          if (v.global) await ownerKV.set("uvt.global", v.global); set({ approved: v.v, draft: null }); } }, L("Roll back to this", "Повернути цю")) : null,
           h("button", { class: "btn", onclick: () => download(new Blob([JSON.stringify(v.spec, null, 1)], { type: "application/json" }), `${p}.json`) }, L("Export", "Експорт")))))) : null,
       h("div", { class: "c-row", style: "margin-top:6px" }, h("a", { class: "btn", style: "display:inline-flex;align-items:center", href: BASE + pagePath(p) }, L("Open page", "Відкрити сторінку")),
         rec?.draft ? h("button", { class: "btn", onclick: () => set({ draft: null }) }, L("Discard draft", "Скасувати чернетку")) : null)));
   }
   box.replaceChildren(h("p", { class: "note" }, L("Approved versions are visible only to you. Publishing to everyone goes through a release check (a separate pull request), never directly from the editor.",
     "Затверджені версії бачите лише ви. Публікація для всіх іде через релізну перевірку (окремий pull request), ніколи напряму з редактора.")), ...rows);
+}
+// Rolling back restores a page AND the global design saved with that version, so every page is audited first:
+// the rollback may not create a text/background pair below 4.5:1 that the pages do not already have now.
+async function ownerView(p) {
+  try { const rec = await ownerKV.get("uvt.page." + p); const pick = rec?.draft || (rec?.versions || []).find(x => x.v === rec.approved)?.spec; if (pick?.components) return pick; } catch {}
+  return (await fetch(BASE + "specs/" + p + ".json")).json();
+}
+export async function rollbackAudit(page, v) {
+  let gNow = null; try { gNow = await ownerKV.get("uvt.global"); } catch {}
+  const gNew = v.global || gNow, key = f => [f.cid, f.text, f.fg, f.bg].join("|");
+  for (const p of (v.global ? PAGES : [page])) {
+    let cur; try { cur = await ownerView(p); } catch { continue; }
+    const before = new Set(contrastAudit(mergeGlobal(cur, gNow)).map(key));
+    const fresh = contrastAudit(mergeGlobal(p === page ? v.spec : cur, gNew)).filter(f => !before.has(key(f)));
+    if (fresh.length) { const f = fresh.sort((a, b) => a.r - b.r)[0];
+      return L(`Not rolled back: contrast ${f.r}:1 < ${MIN_CONTRAST}:1 on page “${p}” (“${f.text}”, ${f.fg} on ${f.bg}).`, `Не повернуто: контраст ${f.r}:1 < ${MIN_CONTRAST}:1 на сторінці «${p}» («${f.text}», ${f.fg} на ${f.bg}).`); }
+  }
+  return null;
 }
 export const pagePath = p => ({ home: "", tools: "tools/", photo: "tools/photo/", audio: "tools/audio/", thumbnail: "tools/thumbnail/", motion: "tools/motion/" })[p] ?? p + "/";
 

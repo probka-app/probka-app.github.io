@@ -1,6 +1,6 @@
 // PageSpec patches: the only way the editor and text commands change a page.
 // Every op is allowlisted and validated; a patch is bound to the hash of the spec it was made for.
-import { TYPES, STYLE_KEYS, validStyle, safeHref, findComp, LANG, inPalette, TOKEN_COLORS } from "./core.js";
+import { TYPES, STYLE_KEYS, validStyle, safeHref, findComp, LANG, inPalette, TOKEN_COLORS, SEMANTIC_ONLY } from "./core.js";
 
 export const clone = o => JSON.parse(JSON.stringify(o));
 export const TEXT_PROPS = { hero: ["title", "text"], heading: ["text"], text: ["text"], button: ["text"], card: ["title", "text", "badge"], footer: ["text"], image: ["alt"] };
@@ -108,12 +108,16 @@ export function parseCommand(text, sel, spec) {
     said.push(words);
   };
   const hex = s.match(/#[0-9a-f]{6}\b/);
-  let color = hex ? hex[0] : null, refused = null;
-  if (!color) for (const [re, c] of COLORS) if (re.test(s)) { color = c; if (c === null) refused = (s.match(re) || [""])[0].trim(); break; }
-  if (color && !inPalette(color)) { refused = color; color = null; }
+  let color = hex ? hex[0] : null, refused = null, said0 = color;
+  if (!color) for (const [re, c] of COLORS) if (re.test(s)) { color = c; said0 = (s.match(re) || [""])[0].trim(); if (c === null) refused = said0; break; }
+  let reason = refused ? "palette" : null;
+  if (color && !inPalette(color)) { refused = color; color = null; reason = "palette"; }
+  if (color && SEMANTIC_ONLY.includes(color)) { refused = said0; color = null; reason = "semantic"; }   // green/red = status only
   if (color) {
-    if (/фон|тло|background|bg\b/.test(s)) style("background", color, `background ${color}`);
-    else if (!target && /акцент|accent|тем[аиу]|theme/.test(s)) { ops.push({ op: "token", key: "accent", value: color, global: allPages }); said.push(`accent colour ${color}`); }
+    const tokenCmd = !target && /акцент|accent|тем[аиу]|theme/.test(s);
+    if (tokenCmd && !TOKEN_COLORS.accent.includes(color)) { refused = said0; reason = "locked"; }
+    else if (/фон|тло|background|bg\b/.test(s)) style("background", color, `background ${color}`);
+    else if (tokenCmd) { ops.push({ op: "token", key: "accent", value: color, global: allPages }); said.push(`accent colour ${color}`); }
     else style("color", color, `text colour ${color}`);
   }
   const cur = target?.c ? (target.c.style?.fontSize || (spec.typeStyles?.[target.c.type]?.fontSize) || DEF_SIZE[target.c.type] || 16) : DEF_SIZE[target?.type] || 16;
@@ -150,7 +154,7 @@ export function parseCommand(text, sel, spec) {
   if (/додай|add /.test(s)) for (const [re, ty] of [[/кнопк|button/, "button"], [/заголов|heading/, "heading"], [/картк|card/, "card"], [/текст|text|абзац/, "text"]]) if (re.test(s)) {
     ops.push({ op: "insert", after: sel?.id || null, comp: { type: ty } }); said.push(`add ${ty}`); break;
   }
-  if (refused && ops.length) said.push(`colour “${refused}” refused: outside the agreed palette`);
+  if (refused && ops.length) said.push(`colour “${refused}” refused: ${reason === "semantic" ? "reserved for status" : reason === "locked" ? "theme colours are locked" : "outside the agreed palette"}`);
   const where = !target ? (ops.length ? "page" : "") : target.scope === "el" ? `${target.c.type} “${target.c.id}”` : target.scope === "page" ? `all ${target.type}s on this page` : `all ${target.type}s on all pages`;
-  return { ops, understood: said.length ? `${said.join(", ")}${where ? " — " + where : ""}` : "", needsTarget: !target && !ops.length && !!(color || px), refused };
+  return { ops, understood: said.length ? `${said.join(", ")}${where ? " — " + where : ""}` : "", needsTarget: !target && !ops.length && !!(color || px), refused, reason };
 }

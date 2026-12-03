@@ -98,9 +98,14 @@ const lum = hx => { const c = [1, 3, 5].map(i => parseInt(hx.slice(i, i + 2), 16
 export function contrast(a, b) { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return Math.round(((x + 0.05) / (y + 0.05)) * 100) / 100; }   // WCAG 2.x ratio
 export const rgbToHex = s => { const m = String(s).match(/\d+(\.\d+)?/g); return m && m.length >= 3 ? "#" + m.slice(0, 3).map(n => (+n).toString(16).padStart(2, "0")).join("") : null; };
 
+// Semantic colours (success green, danger red) mean status. They are rendered only by status components (badge tone,
+// result lines), never as a free style or a theme token, so a global change cannot make every button "danger" red.
+export const SEMANTIC_ONLY = ["#4ade80", "#f87171"];
+export const STYLE_COLORS = PALETTE.map(p => p[0]).filter(hx => !SEMANTIC_ONLY.includes(hx));
+export const styleColor = v => typeof v === "string" && STYLE_COLORS.includes(v.toLowerCase());
 export function validStyle(k, v) {
   const r = STYLE_KEYS[k]; if (!r) return false;
-  if (r === "color") return inPalette(v);
+  if (r === "color") return styleColor(v);
   if (r === "bool") return typeof v === "boolean";
   if (Array.isArray(r) && typeof r[0] === "number") return typeof v === "number" && v >= r[0] && v <= r[1];
   return r.includes(v);
@@ -127,8 +132,10 @@ function applyStyle(el, st = {}, typeSt = {}) {
     else if (k === "hidden" && v) el.dataset.hidden = "1";
   }
 }
-// theme tokens are narrower still: the background stays black/near-black, text white/gray, the accent one of the semantic colours
-export const TOKEN_COLORS = { bg: ["#000000", "#101010"], fg: ["#ffffff", "#a3a3a3"], accent: ["#60a5fa", "#4ade80", "#f87171", "#ffffff"] };
+// Theme colour tokens are LOCKED to their semantic role: background black, text white, action blue. One value each, so no
+// global token can recolour the whole site, swap action for danger, or bring back an old accent (gold) from an old version.
+// Changing a role colour is a DS change (ds/tokens.css + owner acceptance), not an editor action.
+export const TOKEN_COLORS = { bg: ["#000000"], fg: ["#ffffff"], accent: ["#60a5fa"] };
 export function applyTokens(tokens = {}) {
   const r = document.documentElement.style;
   for (const k of ["--accent", "--bg", "--fg", "--radius", "--font"]) r.removeProperty(k);
@@ -137,6 +144,29 @@ export function applyTokens(tokens = {}) {
   if (TOKEN_COLORS.fg.includes(String(tokens.fg).toLowerCase())) r.setProperty("--fg", tokens.fg);
   if (typeof tokens.radius === "number" && tokens.radius >= 0 && tokens.radius <= 40) r.setProperty("--radius", tokens.radius + "px");
   if (FONTS[tokens.font]) r.setProperty("--font", FONTS[tokens.font]);
+}
+
+// Contrast audit of a whole spec as it would render (same CSS, off-screen, tools not mounted). Returns every text element
+// below 4.5:1 against the background it actually sits on. Used before applying a global change, before approving and
+// before rolling back, on every dependent page, so a change that is fine here cannot break another page.
+export const MIN_CONTRAST = 4.5;
+export function contrastAudit(spec) {
+  const host = h("div", { class: "wrap", "aria-hidden": "true", style: "position:absolute;left:-10000px;top:0;width:390px;visibility:hidden" });
+  document.body.append(host);
+  try {
+    const ctx = { spec, tools: [], editing: false };
+    host.replaceChildren(...(spec.components || []).map(c => renderComponent(c, ctx)).filter(Boolean));
+    const pageBg = rgbToHex(getComputedStyle(document.body).backgroundColor) || "#000000";
+    const opaque = n => { const b = getComputedStyle(n).backgroundColor; const a = b.match(/rgba\([^)]*,\s*([\d.]+)\)/); return b && b !== "transparent" && !(a && +a[1] === 0); };
+    const bad = [];
+    for (const el of host.querySelectorAll("*")) {
+      if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+      let bg = null; for (let m = el; m && m !== host; m = m.parentElement) if (opaque(m)) { bg = rgbToHex(getComputedStyle(m).backgroundColor); break; }
+      const fg = rgbToHex(getComputedStyle(el).color), r = contrast(fg, bg || pageBg);
+      if (r < MIN_CONTRAST) bad.push({ cid: el.closest("[data-cid]")?.dataset.cid || null, type: el.closest("[data-type]")?.dataset.type || null, fg, bg: bg || pageBg, r, text: el.textContent.trim().slice(0, 40) });
+    }
+    return bad;
+  } finally { host.remove(); }
 }
 
 export function renderComponent(c, ctx) {
