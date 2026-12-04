@@ -4,7 +4,7 @@ import { h, t, L, BASE, auth, ownerKV, updateKV, download, sb, svg, contrastAudi
 import { cleanGlobal } from "../patch.js";
 import { itemCard, badge, STATUS } from "./catalog.js";
 
-export const PAGES = ["home", "account", "owner"];
+export const PAGES = ["home", "video", "account", "owner"];
 const when = s => s ? new Date(s).toLocaleString() : "—";
 
 async function catalogTab(box) {
