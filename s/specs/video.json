@@ -1,0 +1,43 @@
+{
+ "v": 1,
+ "page": "video",
+ "components": [
+  {
+   "id": "h",
+   "type": "heading",
+   "props": {
+    "text": {
+     "en": "Video by script",
+     "uk": "Відео за сценарієм"
+    }
+   }
+  },
+  {
+   "id": "intro",
+   "type": "text",
+   "props": {
+    "text": {
+     "en": "Explainer videos made by our Universal Content Factory: voice, animated scenes, music and a YouTube package, at no extra cost.",
+     "uk": "Пояснювальні відео, зроблені нашою Universal Content Factory: озвучка, анімовані сцени, музика й YouTube-пакет без додаткових витрат."
+    }
+   }
+  },
+  {
+   "id": "tool",
+   "type": "tool",
+   "props": {
+    "action": "video"
+   }
+  },
+  {
+   "id": "footer",
+   "type": "footer",
+   "props": {
+    "text": {
+     "en": "YuVi Studio",
+     "uk": "YuVi Studio"
+    }
+   }
+  }
+ ]
+}

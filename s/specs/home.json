@@ -27,6 +27,60 @@
       "href": "/s/account/",
       "variant": "primary"
      }
+    },
+    {
+     "id": "hero-video",
+     "type": "button",
+     "props": {
+      "text": {
+       "en": "Video by script",
+       "uk": "Відео за сценарієм"
+      },
+      "href": "/s/video/"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tech",
+   "type": "section",
+   "children": [
+    {
+     "id": "tech-h",
+     "type": "heading",
+     "props": {
+      "text": {
+       "en": "YuVi technologies",
+       "uk": "Технології YuVi"
+      }
+     }
+    },
+    {
+     "id": "tech-grid",
+     "type": "grid",
+     "children": [
+      {
+       "id": "tech-video",
+       "type": "card",
+       "props": {
+        "icon": "film",
+        "href": "/s/video/",
+        "title": {
+         "en": "Video by script",
+         "uk": "Відео за сценарієм"
+        },
+        "text": {
+         "en": "Real videos made by UCF with their YouTube packages; order a new one from the project chat.",
+         "uk": "Справжні відео від UCF з YouTube-пакетами; нове замовляється через чат проєкту."
+        },
+        "badge": {
+         "en": "Beta",
+         "uk": "Beta"
+        },
+        "tone": "ok"
+       }
+      }
+     ]
     }
    ]
   },
