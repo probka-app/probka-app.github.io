@@ -34,7 +34,7 @@ function detail(box, v, back) {
     h("p", {}, h("button", { type: "button", class: "btn", onclick: back }, L("← All videos", "← Усі відео"))),
     h("h3", {}, v.title), player,
     h("table", { class: "table", style: "margin-top:12px" },
-      row(L("Tool", "Інструмент"), v.tool_name), row(L("Length", "Тривалість"), mmss(v.duration_s)), row(L("Picture", "Кадр"), v.resolution + ", " + fmtBytes(v.size)),
+      row(L("Tool", "Інструмент"), v.tool_name), row(L("Length", "Тривалість"), mmss(v.duration_s)), row(L("Picture", "Кадр"), v.resolution + ", " + fmtBytes(v.size) + (v.phone_copy ? L(" (phone copy; original ", " (копія для телефона; оригінал ") + v.original_resolution + ")" : "")),
       row(L("Actual render time", "Фактичний час рендера"), Math.round(v.render_s) + L(" s on 4 vCPU", " с на 4 vCPU")), row(L("Extra cost", "Додаткові витрати"), "$" + Number(v.cost_usd || 0).toFixed(2)),
       row(L("Made", "Створено"), new Date(v.created).toLocaleString(L("en-GB", "uk-UA"))),
       row(L("Known limits", "Відомі обмеження"), (v.flaws || []).join("; "))),
