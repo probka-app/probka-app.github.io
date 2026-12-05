@@ -1,0 +1,10 @@
+{
+ "v": 1,
+ "page": "tech",
+ "components": [
+  {"id": "h", "type": "heading", "props": {"text": {"en": "YuVi technologies", "uk": "Технології YuVi"}}},
+  {"id": "intro", "type": "text", "props": {"text": {"en": "Working tools from the YuVi technology projects. Only versions the owner tested and approved in YuVi Workspace appear here.", "uk": "Робочі інструменти технологічних проєктів YuVi. Тут з'являються лише версії, які власник протестував і погодив у YuVi Workspace."}}},
+  {"id": "tech-tool", "type": "tool", "props": {"action": "tech"}},
+  {"id": "footer", "type": "footer", "props": {"text": {"en": "YuVi Studio", "uk": "YuVi Studio"}}}
+ ]
+}
