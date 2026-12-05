@@ -628,7 +628,7 @@ export const STYLE_KEYS = {
   padding: [0, 64], radius: [0, 40], shadow: ["none", "s", "m", "l"], width: [20, 100], minHeight: [0, 640], gap: [0, 48],
   border: ["none", "line", "accent"], animation: ["none", "fade", "rise"], fontFamily: ["system", "serif", "mono", "rounded"], hidden: "bool",
 };
-export const TOOL_ACTIONS = ["account", "owner", "video"];              // D-01c: the R1 product tools are retired; video = UCF product (v4)
+export const TOOL_ACTIONS = ["account", "owner", "video", "tech"];              // D-01c: the R1 product tools are retired; video = UCF product (v4)
 const FONTS = { system: "var(--font)", serif: "Georgia, 'Times New Roman', serif", mono: "ui-monospace, Menlo, monospace", rounded: "ui-rounded, 'SF Pro Rounded', system-ui, sans-serif" };
 
 // The only colours a PageSpec may use: the YuVi DS v0.1 palette (UVT-CTX-0009: black, white, gray, blue, green, red).
@@ -791,7 +791,7 @@ export async function specHash(spec) {
 }
 
 // ---------- shell
-const NAV = [["", "home", "Home", "Головна"], ["video/", "film", "Video", "Відео"], ["account/", "user", "Account", "Акаунт"]];   // D-01c: no retired product pages
+const NAV = [["", "home", "Home", "Головна"], ["video/", "film", "Video", "Відео"], ["tech/", "cube", "Tech", "Технології"], ["account/", "user", "Account", "Акаунт"]];   // D-01c: no retired product pages
 function shell(page) {
   const here = location.pathname;
   const cur = p => BASE + p === here ? "page" : null;

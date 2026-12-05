@@ -79,6 +79,27 @@
         },
         "tone": "ok"
        }
+      },
+      {
+       "id": "tech-uvt",
+       "type": "card",
+       "props": {
+        "icon": "cube",
+        "href": "/s/tech/",
+        "title": {
+         "en": "Technologies",
+         "uk": "Технології"
+        },
+        "text": {
+         "en": "Owner-approved UVT tools, e.g. the mechanism editor. Delivered and updated through YuVi Workspace.",
+         "uk": "Погоджені інструменти UVT, наприклад редактор механізму. Доставляються й оновлюються через YuVi Workspace."
+        },
+        "badge": {
+         "en": "Beta",
+         "uk": "Beta"
+        },
+        "tone": "ok"
+       }
       }
      ]
     }
