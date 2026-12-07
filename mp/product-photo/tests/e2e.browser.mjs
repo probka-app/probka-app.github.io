@@ -417,6 +417,57 @@ print(json.dumps({"names":z.namelist(),"rows":rows,"json":json.loads(z.read("rep
   await ctx.close();
 }
 
+// ---------- 11. R3-FIX-001: a new SKU file drops the old list and result at once and blocks run/export until valid input or clearing
+{
+  const { ctx, page } = await newPage();
+  await page.evaluate(() => { const t = File.prototype.text; File.prototype.text = function () { return this.name === "unreadable.txt" ? Promise.reject(new Error("io")) : t.call(this); }; });
+  const goBtn = page.getByRole("button", { name: "Обробити фото" });
+  const state = () => page.evaluate(() => ({ result: window.__pp.st.result, text: window.__pp.st.skuText, err: window.__pp.st.skuError,
+    results: document.querySelector("#results").textContent.length, go: [...document.querySelectorAll("button")].find(b => b.textContent === "Обробити фото").disabled,
+    msg: document.querySelector("p.warn[role=status]")?.hidden === false ? document.querySelector("p.warn[role=status]").textContent : "" }));
+  const runWithList = async () => {
+    await page.evaluate(async MKs => { const mk = eval(MKs); window.__pp.set("skuFormat", "txt"); window.__pp.set("skuText", "OLD-1"); window.__pp.set("skuError", "");
+      window.__pp.setFiles([new File([await mk(400, 400, 41)], "OLD-1_1.jpg"), new File([await mk(400, 400, 42)], "NEW-1_1.jpg")]); await window.__pp.start(); }, MK);
+    return (await page.evaluate(() => !!window.__pp.st.result)) && (await page.locator("#results h2").count()) === 1;
+  };
+  const cases = [
+    ["too big", { name: "big.txt", mimeType: "text/plain", buffer: Buffer.alloc(5 * 1048576 + 10, 65) }, /більший за 5 МБ/],
+    ["wrong type", { name: "skus.xlsx", mimeType: "application/octet-stream", buffer: Buffer.from("NEW-1") }, /\.csv або \.txt/],
+    ["unreadable", { name: "unreadable.txt", mimeType: "text/plain", buffer: Buffer.from("NEW-1") }, /не вдалося прочитати/],
+    ["no valid SKU", { name: "empty.csv", mimeType: "text/csv", buffer: Buffer.from("sku;name\n;Item\n") }, /немає жодного коректного SKU/],
+    ["50 001 CR lines", { name: "cr.txt", mimeType: "text/plain", buffer: Buffer.from(Array.from({ length: 50001 }, (_, i) => "S" + i).join("\r")) }, /50000 рядків/],
+  ];
+  for (const [label, file, re] of cases) {
+    const had = await runWithList();
+    await page.setInputFiles("#skufile", file);
+    await page.waitForFunction(() => window.__pp.st.skuError && window.__pp.st.skuError !== "файл ще читається" && !window.__pp.st.busy);
+    const s = await state();
+    const refused = await page.evaluate(() => window.__pp.start().then(() => "ran", e => e.message));
+    check(had && s.result === null && s.results === 0 && s.text === "" && re.test(s.err) && s.go === true && /заблокована/.test(s.msg) && /не прийнято/.test(refused) && await page.evaluate(() => window.__pp.st.result === null),
+      `bad new SKU file (${label}): old list and result dropped at once, run and export blocked, reason shown`);
+  }
+  // explicit clearing unblocks; the run then works without a list (inferred)
+  await page.getByRole("button", { name: "Очистити список" }).click();
+  const cleared = await state();
+  await goBtn.click(); await page.waitForSelector("#results h2", { timeout: 30000 });
+  const repC = await page.evaluate(() => window.__pp.st.result.report);
+  check(cleared.err === "" && cleared.go === false && repC.files.every(f => f.match === "inferred"), "explicit «Очистити список» unblocks; run then uses inferred SKUs, shown as such");
+  // a valid new file replaces the old list (50 000 CR lines accepted)
+  await page.setInputFiles("#skufile", { name: "cr_ok.txt", mimeType: "text/plain", buffer: Buffer.from(["NEW-1", ...Array.from({ length: 49999 }, (_, i) => "S" + i)].join("\r")) });
+  await page.waitForFunction(() => window.__pp.st.skuText.startsWith("NEW-1") && !window.__pp.st.busy);
+  const ok = await state();
+  await goBtn.click(); await page.waitForSelector("#results h2", { timeout: 30000 });
+  const repN = await page.evaluate(() => window.__pp.st.result.report);
+  const fn = n => repN.files.find(f => f.name === n);
+  check(ok.err === "" && ok.result === null && fn("NEW-1_1.jpg").match === "prefix" && fn("NEW-1_1.jpg").sku === "NEW-1" && fn("NEW-1_1.jpg").status === "ok" && fn("OLD-1_1.jpg").status === "unmatched", "valid new SKU file (50 000 CR lines) replaces the old list; old SKU no longer matches");
+  // typed CSV with no valid SKU: refused, no fallback to inferred
+  await page.evaluate(() => { window.__pp.set("skuFormat", "csv"); window.__pp.set("skuText", "sku;name\n;Item"); });
+  const r3 = await page.evaluate(() => window.__pp.start().then(r => "ran:" + r.files.map(f => f.match).join(","), e => e.message));
+  check(/немає жодного коректного SKU/.test(r3) && await page.evaluate(() => window.__pp.st.result === null), "typed CSV «sku;name / ;Item»: refused with the reason, never treated as «no list»");
+  await page.screenshot({ path: join(OUT, "06_fix001_blocked.png"), fullPage: false });
+  await ctx.close();
+}
+
 const external = requests.filter(u => !u.startsWith("/mp/product-photo/") && !u.startsWith("/__host") && u !== "/favicon.ico");
 check(external.length === 0, "no requests outside mp/product-photo/ " + JSON.stringify(external));
 await browser.close(); server.close();

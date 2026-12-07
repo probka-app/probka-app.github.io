@@ -77,7 +77,7 @@ export function parseCsv(text, sep) {
         while (i < n) {
           const c = text[i];
           if (c === '"') { if (text[i + 1] === '"') { field += '"'; i += 2; continue; } i++; closed = true; break; }
-          if (c === "\n") line++;
+          if (c === "\r" || (c === "\n" && text[i - 1] !== "\r")) line++;
           field += c; i++;
         }
         if (!closed) { err = "незакриті лапки"; i = n; done = true; break; }
@@ -94,8 +94,8 @@ export function parseCsv(text, sep) {
       fields.push(field); field = "";
       if (i >= n) { done = true; break; }
       if (text[i] === sep) { i++; if (i >= n) { fields.push(""); done = true; } continue; }
-      if (text[i] === "\r") i++;
-      if (text[i] === "\n") { i++; line++; }
+      if (text[i] === "\r") { i++; if (text[i] === "\n") i++; line++; }
+      else if (text[i] === "\n") { i++; line++; }
       done = true;
     }
     if (err) bad.push({ line: startLine, reason: err });
@@ -104,11 +104,24 @@ export function parseCsv(text, sep) {
   return { recs, bad };
 }
 
-export const countLines = t => { let n = 1; for (let i = 0; i < t.length; i++) if (t.charCodeAt(i) === 10) n++; return n; };
+// Lines are terminated by CRLF, CR or LF — the same rule for the row limit, the TXT reader and CSV line numbers.
+// A final terminator does not start a new line ("a\nb\n" = 2 lines).
+export const LINE_BREAK = /\r\n|\r|\n/;
+export function countLines(t) {
+  let n = 1;
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    if (c === 13) { if (t.charCodeAt(i + 1) === 10) i++; if (i + 1 < t.length) n++; }
+    else if (c === 10 && i + 1 < t.length) n++;
+  }
+  return t.length ? n : 0;
+}
 export function parseSkuList(text, format = "txt") {
-  const res = { format, delimiter: null, skus: [], duplicates: [], caseVariants: [], empty: [], bad: [], error: "" };
+  // provided=false only for a deliberately empty list (blank text). A provided list without any valid SKU is an error.
+  const res = { format, provided: false, delimiter: null, skus: [], duplicates: [], caseVariants: [], empty: [], bad: [], error: "" };
   let t = String(text ?? "").replace(/^\ufeff/, "");
   if (!t.trim()) return res;
+  res.provided = true;
   // limits are checked before any parsing
   if (new TextEncoder().encode(t).length > LIMITS.maxSkuBytes) { res.error = `список більший за ${LIMITS.maxSkuBytes / 1048576} МБ`; return res; }
   if (countLines(t) > LIMITS.maxSkuRows) { res.error = `у списку більше ${LIMITS.maxSkuRows} рядків`; return res; }
@@ -122,13 +135,14 @@ export function parseSkuList(text, format = "txt") {
     exact.add(v); res.skus.push(v);
   };
   if (format === "txt") {
-    const lines = t.split(/\r\n|\n|\r/);
+    const lines = t.split(LINE_BREAK);
     while (lines.length && lines[lines.length - 1].trim() === "") lines.pop();
     lines.forEach((l, k) => add(l, k + 1));
+    if (!res.skus.length && !res.error) res.error = "у наданому списку немає жодного коректного SKU — виправте список або очистіть його, щоб працювати без списку";
     return res;
   }
   if (format !== "csv") { res.error = "невідомий формат списку"; return res; }
-  const headerEnd = t.search(/\r|\n/);
+  const headerEnd = t.search(LINE_BREAK);
   const header = headerEnd < 0 ? t : t.slice(0, headerEnd);
   const hits = [";", ",", "\t"].filter(sep => {
     const h = parseCsv(header, sep);
@@ -155,6 +169,7 @@ export function parseSkuList(text, format = "txt") {
     add(r.fields[idx], r.line);
   }
   res.bad.sort((a, b) => a.line - b.line);
+  if (!res.skus.length && !res.error) res.error = "у наданому списку немає жодного коректного SKU — виправте список або очистіть його, щоб працювати без списку";
   return res;
 }
 

@@ -341,3 +341,37 @@ test("R3 without a list SKUs are inferred and reported as assumptions; missing S
   assert.match(csv, /;sku_match;/);
   assert.match(csv, /IMG_0042\.jpg;ok;;IMG_0042;inferred;/);
 });
+
+// ---------- R3-FIX-001: one line-break rule (LF, CRLF, CR) for the row limit, TXT and CSV; provided-but-empty list is an error
+test("FIX-001 row limit: 50 000 accepted / 50 001 refused for LF, CRLF and CR, with and without a final line break", () => {
+  for (const nl of ["\n", "\r\n", "\r"]) for (const tail of ["", nl]) {
+    const make = n => Array.from({ length: n }, (_, i) => "S" + i).join(nl) + tail;
+    const ok = E.parseSkuList(make(50000), "txt"), over = E.parseSkuList(make(50001), "txt");
+    const tag = JSON.stringify(nl + "|" + tail);
+    assert.deepEqual([ok.error, ok.skus.length, E.countLines(make(50000))], ["", 50000, 50000], tag);
+    assert.match(over.error, /50000 рядків/, tag); assert.equal(over.skus.length, 0, tag);
+    // CSV: header + 49 999 rows = 50 000 lines accepted; header + 50 000 rows refused
+    const csvOk = E.parseSkuList("sku" + nl + make(49999), "csv"), csvOver = E.parseSkuList("sku" + nl + make(50000), "csv");
+    assert.deepEqual([csvOk.error, csvOk.skus.length], ["", 49999], tag);
+    assert.match(csvOver.error, /50000 рядків/, tag);
+  }
+  assert.deepEqual([E.countLines(""), E.countLines("a"), E.countLines("a\r\nb"), E.countLines("a\rb\r"), E.countLines("a\n\nb")], [0, 1, 2, 2, 3]);
+});
+test("FIX-001 TXT and CSV split lines identically; CSV line numbers are right for CR and CRLF", () => {
+  for (const nl of ["\n", "\r\n", "\r"]) {
+    assert.deepEqual(E.parseSkuList(["A", "B", "", "C"].join(nl), "txt").skus, ["A", "B", "C"]);
+    assert.deepEqual(E.parseSkuList(["A", "B", "", "C"].join(nl), "txt").empty, [3]);
+    const c = E.parseSkuList(["sku;name", '"X' + nl + 'Y";q', "C;y", ";z", 'B"AD;w'].join(nl), "csv");
+    assert.deepEqual([c.skus, c.empty, c.bad.map(b => b.line)], [["X" + nl + "Y", "C"], [5], [6]], JSON.stringify(nl));
+  }
+});
+test("FIX-001 a provided list without any valid SKU is an error, not 'no list'", () => {
+  const r = E.parseSkuList("sku;name\n;Item", "csv");
+  assert.deepEqual([r.provided, r.skus, r.empty], [true, [], [2]]);
+  assert.match(r.error, /немає жодного коректного SKU/);
+  assert.match(E.parseSkuList("sku;name\n", "csv").error, /немає жодного коректного SKU/);
+  assert.match(E.parseSkuList('sku;name\n"bad;x', "csv").error, /немає жодного коректного SKU/);
+  const blank = E.parseSkuList(" \r\n\t\n", "txt");                          // deliberately empty: no list, no error
+  assert.deepEqual([blank.provided, blank.error, blank.skus], [false, "", []]);
+  assert.deepEqual([E.parseSkuList("", "csv").provided, E.parseSkuList("", "csv").error], [false, ""]);
+});
