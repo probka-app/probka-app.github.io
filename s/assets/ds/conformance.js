@@ -32,7 +32,10 @@ export const VARIANTS = {
 };
 const ROOT = { bg: "#000000", fg: "#ffffff", mut: "#a3a3a3" };
 // default font size in px of each text part (app.css); heading/hero titles use clamp(), the smallest value is taken
-const FONT = { heading: 20, text: 14, button: 14, footer: 12, hero: 24, card: 14 };
+const FONT = { heading: 20, text: 14, button: 14, footer: 12, hero: 24, card: 14, tool: 16 };
+// only these types render their children (core.js renderComponent); children stored under any other type are never shown
+export const RENDERS_CHILDREN = ["hero", "section", "grid"];
+const kids = c => RENDERS_CHILDREN.includes(c?.type) ? c.children : null;
 // protected functions per page (D-06: cannot be removed or hidden by accident). Approval is refused while one is missing or hidden.
 export const PROTECTED = {
   home: [{ what: "sign-in link", uk: "посилання на вхід", match: c => c.type === "button" && c.props?.href === "/s/account/" }],
@@ -121,8 +124,9 @@ export function effective(spec, global = null, variant = "a") {
       case "button": add("label", own || (primary ? { value: V.primaryFg, src: "css" } : inheritsColor), FONT.button); break;
       case "hero": add("title", inheritsColor, FONT.hero); add("subtitle", { value: ROOT.mut, src: "css" }, 16); break;
       case "card": add("title", inheritsColor, 16); add("text", { value: ROOT.mut, src: "css" }, 14); break;
+      case "tool": add("content", inheritsColor, FONT.tool); break;          // the tool UI inherits colour and size from its box
     }
-    walk(c.children, { bg, fg: own ? { ...own, from: c } : inh.fg, hidden });
+    walk(kids(c), { bg, fg: own ? { ...own, from: c } : inh.fg, hidden });
   });
   walk(spec?.components, { bg: { value: rootBg, src: tok.bg ? "token" : "css" }, fg: { value: rootFg, src: tok.fg ? "token" : "css" }, hidden: false });
   return parts;
@@ -140,7 +144,7 @@ export function checkSpec(spec, global = null, opts = {}) {
       checkRoles(type, st || {}, (key, value, rule, fix) => push({ where: `all ${type} (${scope})`, key, value, rule, fix: { op: "typeStyle", type, key, value: fix, ...(g ? { global: true } : {}) } }));
   const walk = list => (list || []).forEach(c => {
     if (c?.style) checkRoles(c.type, c.style, (key, value, rule, fix) => push({ where: `${c.type} “${c.id}”`, key, value, rule, fix: { op: "style", id: c.id, key, value: fix } }));
-    walk(c?.children);
+    walk(c?.children);                                               // stored declarations are checked even where not rendered
   });
   walk(spec?.components);
 
@@ -178,7 +182,7 @@ export function checkSpec(spec, global = null, opts = {}) {
   const page = opts.page || spec?.page;
   for (const req of PROTECTED[page] || []) {
     // h: the components that hide this one (itself or a container above it), each with where its "hidden" is declared
-    const found = []; const find = (list, hid) => (list || []).forEach(c => { const r = resolve(c, spec, global); const h = r.hidden?.value ? [...hid, { c, src: r.hidden.src }] : hid; if (req.match(c)) found.push({ c, h }); find(c.children, h); });
+    const found = []; const find = (list, hid) => (list || []).forEach(c => { const r = resolve(c, spec, global); const h = r.hidden?.value ? [...hid, { c, src: r.hidden.src }] : hid; if (req.match(c)) found.push({ c, h }); find(kids(c), h); });   // only what is really rendered counts
     find(spec?.components, []);
     if (!found.length) push({ where: `protected: ${req.what}`, key: "missing", value: page, rule: "a protected function was removed; restore it (undo, or roll back to the approved version)", fix: null });
     else if (found.every(f => f.h.length)) for (const f of found) for (const x of f.h)

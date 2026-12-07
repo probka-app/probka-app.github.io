@@ -265,12 +265,13 @@ export async function boot(rerender = false) {
   booted = true;
   const res = await fetch(BASE + "specs/" + page + ".json", { cache: "no-cache" });
   let spec = await res.json();
-  let source = "public", global = null;
-  if (auth.owner) {                                         // owner sees the approved private version (or the working draft)
+  let source = "public", global = null, draft = null;
+  if (auth.owner) {                                         // owner sees the approved private version; the working draft only in the editor (R3+)
     try {
       const rec = await ownerKV.get("uvt.page." + page);
-      const pick = rec?.draft || (rec?.versions || []).find(v => v.v === rec.approved)?.spec;
-      if (pick?.components) { spec = pick; source = rec?.draft ? "draft" : "approved"; }
+      const appr = (rec?.versions || []).find(v => v.v === rec.approved)?.spec;
+      if (appr?.components) { spec = appr; source = "approved"; }
+      if (rec?.draft?.components) draft = rec.draft;
     } catch { /* keep public spec */ }
     try { global = await ownerKV.get("uvt.global"); } catch {}
   }
@@ -282,7 +283,7 @@ export async function boot(rerender = false) {
   window.YS = { spec, page, source };
   if (auth.owner) {
     const ed = await import(BASE + "assets/editor.js");
-    ed.attach({ page, spec, global, source, root: $("#page") });
+    ed.attach({ page, spec: draft || spec, approvedSpec: spec, global, source: draft ? "draft" : source, root: $("#page") });
   }
 }
 if (!window.YS_NO_BOOT) boot().catch(e => { document.body.append(h("p", { class: "err", style: "padding:16px" }, "Error: " + e.message)); });

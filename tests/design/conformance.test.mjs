@@ -141,3 +141,19 @@ test("fix-all converges: 300 generated drafts end with no fixable conflict, and 
     assert.ok(left.every(x => x.fix === null && x.key === "missing"), "case " + n + ": " + JSON.stringify(left));
   }
 });
+
+// ---------- R3 audit notes (REFERENCE-001 round): tool styles and children that are never rendered
+test("tool box styles reach the tool UI: fontSize 10 on the account tool is refused", () => {
+  const acc = JSON.parse(readFileSync(new URL("../../s/specs/account.json", import.meta.url)));
+  const s = structuredClone(acc); s.components.find(c => c.type === "tool").style = { fontSize: 10 };
+  assert.ok(checkSpec(s, null, { page: "account" }).some(x => x.key === "fontSize" && x.value === 10));
+  s.components.find(c => c.type === "tool").style = { color: "#a3a3a3" };
+  assert.deepEqual(checkSpec(s, null, { page: "account" }), []);
+});
+
+test("a protected link stored under an image (never rendered) does not count as present", () => {
+  const spec = { page: "home", components: [{ id: "img", type: "image", props: { src: "/icon-512.png" }, children: [{ id: "a", type: "button", props: { href: "/s/account/" } }] }] };
+  assert.ok(checkSpec(spec).some(x => x.key === "missing"));
+  const ok = { page: "home", components: [{ id: "s", type: "section", children: [{ id: "a", type: "button", props: { href: "/s/account/" } }] }] };
+  assert.ok(!checkSpec(ok).some(x => x.key === "missing"));
+});
