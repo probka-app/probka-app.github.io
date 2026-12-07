@@ -1,5 +1,5 @@
 /* Decision screen built only from DS components and tokens (preview demo; R2). One screen, one decision (CTX-0013). */
-.pv-choice { max-width: 720px; margin: 0 auto; padding: calc(8px + env(safe-area-inset-top)) var(--yv-page-pad) calc(72px + env(safe-area-inset-bottom)); }
+.pv-choice { max-width: 720px; margin: 0 auto; padding: calc(8px + env(safe-area-inset-top)) var(--yv-page-pad) calc(76px + env(safe-area-inset-bottom)); }  /* room for the fixed bottom bar */
 .pv-top { display: grid; grid-template-columns: var(--yv-target) 1fr var(--yv-target); align-items: center; gap: var(--yv-s2); min-height: 52px; }
 .pv-top .yv-seg { justify-self: center; padding: 2px; gap: 2px; }
 .pv-top .yv-seg label { min-width: 64px; }

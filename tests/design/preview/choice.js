@@ -38,7 +38,7 @@ function frame(kind) {
 const STEPS = [
   { id: "show", q: "Як показати роботу шестерень?", options: [
       { k: "close", t: "Крупно, камера наближається", d: "Глядач одразу бачить, як зубці зачіпляються.", plus: ["Найзрозуміліше на телефоні", "Короткий кадр"], minus: ["Не видно всього механізму"], rec: true },
-      { k: "orbit", t: "Оліт камери навколо", d: "Плавний оберт показує механізм з усіх боків.", plus: ["Об'єм і простір"], minus: ["Довше триває"] },
+      { k: "orbit", t: "Обліт камери навколо", d: "Плавний оберт показує механізм з усіх боків.", plus: ["Об'єм і простір"], minus: ["Довше триває"] },
       { k: "slow", t: "Сповільнення в момент зачеплення", d: "Звичайний темп, у ключовий момент — 0,5×.", plus: ["Наголос на головному"], minus: ["Потребує точного таймінгу"] },
       { k: "xray", t: "Прозорий корпус", d: "Корпус напівпрозорий, видно внутрішні деталі.", plus: ["Видно приховане"], minus: ["Більше деталей на екрані"] } ],
     more: [
@@ -112,8 +112,8 @@ function bottom() {
     el("button", { class: "yv-btn yv-btn--primary", onclick: () => { S.approved = true; draw(); } }, "Так")));
 }
 function draw() {
-  app.replaceChildren(...top(), ...(S.step < STEPS.length ? stepView() : approveView()));
+  app.replaceChildren(...[...top(), ...(S.step < STEPS.length ? stepView() : approveView())].filter(Boolean));
   document.querySelector(".pv-bottom")?.remove(); const b = bottom(); if (b) document.body.append(b);
-  document.querySelector(".yv-vbar")?.remove(); const vb = variantBar(true); if (vb) { vb.style.bottom = "72px"; document.body.append(vb); }
+  document.querySelector(".yv-vbar")?.remove(); const vb = variantBar(true); if (vb) { vb.style.position = "static"; vb.style.marginTop = "24px"; vb.style.width = "max-content"; app.append(vb); }   // in the flow: never covers a choice
 }
 draw();
