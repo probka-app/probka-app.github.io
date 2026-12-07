@@ -1,0 +1,18 @@
+order_id;amount;currency;customer_note
+ORD-1001;1250,00;UAH;SYNTHETIC single payment
+ORD-1002;3000,00;UAH;SYNTHETIC split payment
+ORD-1003;800,00;UAH;SYNTHETIC partial
+ORD-1004;450,00;UAH;SYNTHETIC overpaid
+ORD-1005;999,99;UAH;SYNTHETIC unpaid (declined attempt)
+ORD-1006;120,00;EUR;SYNTHETIC euro
+ORD-1007;75,50;USD;SYNTHETIC paid in another currency
+ORD-1008;600,00;UAH;SYNTHETIC fully returned
+ORD-1009;1000,00;UAH;SYNTHETIC partial return
+ORD-1010;200,00;UAH;SYNTHETIC duplicated id
+ORD-1010;200,00;UAH;SYNTHETIC duplicated id
+00123;50,00;UAH;SYNTHETIC leading zeros
+ORD-1012;;UAH;SYNTHETIC missing amount
+ORD-1013;10,00;;SYNTHETIC missing currency
+ORD-1014;0,30;UAH;SYNTHETIC 0.10+0.20 exact
+"=HYPERLINK(""http://example.invalid"",""click"")";1,00;UAH;SYNTHETIC formula in id
+ORD-1016;1 500,00;UAH;SYNTHETIC thousands with space
