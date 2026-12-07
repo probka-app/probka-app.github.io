@@ -64,10 +64,10 @@ test('grade parameters: neutral scene stays neutral, warm cast is pulled back, l
   const pn = E.deriveParams(E.analyseFrames(mk(120, 120, 120)), 'natural');
   pn.wb.forEach((x) => assert.ok(Math.abs(x - 1) < 0.02, String(pn.wb)));
   const pw = E.deriveParams(E.analyseFrames(mk(140, 120, 80)), 'natural');
-  assert.ok(pw.wb[2] > 1.1 && pw.wb[0] < 1, String(pw.wb));
+  assert.ok(pw.wb[2] > 1.05 && pw.wb[0] < 1, String(pw.wb));
   for (const p of [pn, pw]) { assert.ok(p.exposure >= 0.7 && p.exposure <= 2.83); assert.ok(p.black <= 0.03); assert.ok(p.denoise >= 0 && p.denoise <= 0.9); }
   const out = E.gradePixel(pw, 140 / 255, 120 / 255, 80 / 255);
-  assert.ok(Math.abs(out[0] - out[2]) < Math.abs(140 - 80) / 255, 'cast reduced');
+  assert.ok(out[0] / out[2] < 140 / 80, 'cast reduced (R/B ratio)');
   const ps = E.deriveParams(E.analyseFrames(mk(120, 120, 120)), 'studio');
   assert.ok(ps.contrast > pn.contrast && ps.vignette > 0);
 });

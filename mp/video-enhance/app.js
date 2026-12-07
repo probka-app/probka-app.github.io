@@ -232,7 +232,7 @@ export async function enhance(file, styleId, onProgress = () => {}) {
   report.checks.frames = { decodedIn: framesIn, encoded: framesOut, muxed: vSamples.length };
 
   report.applied.push(`Експозиція: ${params.exposure >= 1 ? '+' : ''}${Math.log2(params.exposure).toFixed(2)} EV (медіана ${stats.p50.toFixed(2)} → ціль ${E.STYLES[styleId].medianTarget}), м'яке стискання світлих ділянок від ${params.shoulder.toFixed(2)}, точка чорного ${params.black.toFixed(3)}`);
-  report.applied.push(`Баланс білого: коефіцієнти R ${params.wb[0].toFixed(3)} · G ${params.wb[1].toFixed(3)} · B ${params.wb[2].toFixed(3)} (за нейтральними ділянками, ${(stats.neutralShare * 100).toFixed(0)}% кадру; корекція 80%, обмеження 0.7–1.5)`);
+  report.applied.push(`Баланс білого: коефіцієнти R ${params.wb[0].toFixed(3)} · G ${params.wb[1].toFixed(3)} · B ${params.wb[2].toFixed(3)} (за нейтральними ділянками, ${(stats.neutralShare * 100).toFixed(0)}% кадру; корекція 50%, обмеження 0.8–1.4)`);
   report.applied.push(`Контраст: м'яка S-крива ${params.contrast.toFixed(2)}; колір: vibrance ${params.vibrance.toFixed(2)} із захистом тонів шкіри`);
   report.applied.push(params.denoise > 0 ? `Зменшення шуму: просторовий фільтр, що зберігає краї, сила ${params.denoise.toFixed(2)} (оцінка шуму ${stats.noise})` : `Зменшення шуму: не потрібне (оцінка шуму ${stats.noise})`);
   if (params.vignette) report.applied.push(`Студійний стиль: легке затемнення країв ${params.vignette}`);

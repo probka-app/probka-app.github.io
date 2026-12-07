@@ -406,12 +406,13 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 /** Per-clip constant parameters (constant ⇒ no temporal flicker from the grade itself). */
 export function deriveParams(stats, styleId = 'natural') {
   const st = STYLES[styleId] || STYLES.natural;
-  // white balance: gray world over non-skin mid-tone pixels, in linear light, limited and partial (80%)
+  // white balance: gray world over non-skin mid-tone pixels, in linear light, limited and partial (50%)
   let wb = [1, 1, 1];
   if (stats.neutralMean && stats.neutralShare > 0.03) {
     const lin = stats.neutralMean.map(srgbToLinear);
     const avg = (lin[0] + lin[1] + lin[2]) / 3;
-    wb = lin.map((x) => 1 + 0.8 * (clamp(avg / x, 0.7, 1.5) - 1));
+    // 50%: keeps part of the ambient warmth (pro look) and avoids pale/cold skin under warm room light
+    wb = lin.map((x) => 1 + 0.5 * (clamp(avg / x, 0.8, 1.4) - 1));
     const y0 = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
     const y1 = 0.2126 * wb[0] * lin[0] + 0.7152 * wb[1] * lin[1] + 0.0722 * wb[2] * lin[2];
     wb = wb.map((x) => x * (y0 / y1));
