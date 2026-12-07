@@ -14,6 +14,7 @@ const csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-i
 html = html.replace(/<meta http-equiv="Content-Security-Policy" content="[^"]*">/, `<meta http-equiv="Content-Security-Policy" content="${csp}">`);
 html = html.replace('<link rel="stylesheet" href="style.css">', () => `<style>\n${rd('style.css')}</style>`);
 html = html.replace('<script type="module" src="app.js"></script>', () => `<script type="module">\n${engine}\n${demo}\n${app}</script>`);
+html = html.replace('</title>', '</title>\n<meta name="claude:search" content="Price Guard compares two CSV price lists by SKU in the browser. Pick columns, see price rises and drops in UAH and percent, new and missing items, duplicates, ambiguous SKUs and price errors, then copy or save a CSV report. Dark mobile-first Ukrainian interface with synthetic demo price lists.">');
 if (/src="app\.js"|href="style\.css"|^export /m.test(html)) throw new Error('inline failed');
 writeFileSync(process.argv[2] || 'price-guard-preview.html', html);
 console.log('written', process.argv[2], html.length, 'bytes');
