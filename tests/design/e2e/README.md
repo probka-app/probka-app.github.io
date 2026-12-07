@@ -1,0 +1,20 @@
+# Design e2e (R2) — private preview only
+
+Runs against the synthetic preview build (no Supabase, no external hosts). Nothing here is served by the live site.
+
+```
+tests/design/build_preview.sh <commit> /tmp/pv          # builds /tmp/pv/site + zip
+node tests/design/e2e/serve.cjs /tmp/pv/site 8787 &       # applies the _headers CSP
+OUT=/tmp/out node tests/design/e2e/e2e_ui.cjs             # components A-D x 3 surfaces, choice flow, start page
+OUT=/tmp/out node tests/design/e2e/e2e_editor.cjs         # editor, design check, legacy settings, production guard
+```
+
+Micro-product reuse (test copy of Price Guard from PR #33, read-only; engine.js/app.js/style.css byte-identical):
+
+```
+tests/design/mp-reuse/build_copy.sh <pr33-commit> /tmp/mpr
+(cd /tmp/mpr/copy && python3 -m http.server 8765 --bind 127.0.0.1 &) ; (cd /tmp/mpr/orig && python3 -m http.server 8766 --bind 127.0.0.1 &)
+(cd /tmp/mpr/copy && node --test mp/price-guard/tests/*.test.mjs)
+node /tmp/mpr/copy/mp/price-guard/tests/e2e.browser.mjs http://127.0.0.1:8765/mp/price-guard/ /tmp/mpr/e2e
+OUT=/tmp/out node tests/design/e2e/mp_ds.cjs              # contrast, targets, colours: own vs DS copy
+```
