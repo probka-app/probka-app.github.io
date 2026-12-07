@@ -1,7 +1,6 @@
-// Technology catalog. Public view: only admitted items from /s/data/catalog.json.
-// Owner view adds the private catalog (owner_kv "uvt.catalog.v1", if seeded) and an "order improvement" button.
-import { h, t, L, BASE, auth, ownerKV } from "../core.js";
-import { run } from "./selftest.js";
+// Technology catalog cards for the owner cabinet (private catalog in owner_kv "uvt.catalog.v1").
+// D-01c: the public catalog page and the R1 tool self-tests are retired from the active site (D-01, D-05).
+import { h, t, L, BASE, ownerKV } from "../core.js";
 
 export const STATUS = {
   site: ["ok", "Works on this site", "Працює на сайті"], local: ["ok", "Verified locally", "Перевірено локально"],
@@ -20,11 +19,6 @@ export async function requestImprovement(item, text) {
 export function itemCard(it, { owner = false } = {}) {
   const res = h("div", { class: "note", role: "status" });
   const row = (k, en, uk) => it[k] ? h("tr", {}, h("th", { style: "width:34%" }, L(en, uk)), h("td", {}, t(it[k]))) : null;
-  const test = it.selftest ? h("button", { class: "btn", onclick: async e => {
-    e.target.disabled = true; res.textContent = L("Running…", "Виконується…");
-    const r = await run(it.selftest); e.target.disabled = false;
-    res.textContent = (r.ok ? "✅ " : r.skipped ? "⚠️ " : "❌ ") + `${r.detail} · ${r.ms} ms · ${L("on this device", "на цьому пристрої")}`;
-  } }, L("Run self-test", "Запустити самоперевірку")) : null;
   const ask = owner ? h("button", { class: "btn", onclick: async e => {
     const text = prompt(L("What should be improved?", "Що покращити?")); if (!text) return;
     try { await requestImprovement(it, text); res.textContent = L("Saved. Status: waiting for the executor (manual Claude bridge).", "Збережено. Статус: очікує виконавця (ручний міст Claude)."); }
@@ -36,20 +30,6 @@ export function itemCard(it, { owner = false } = {}) {
       h("table", { class: "table" }, row("does", "What it does", "Що робить"), row("time", "Time", "Час"), row("cost", "Cost", "Вартість"),
         row("limits", "Limits", "Обмеження"), row("defects", "Known defects", "Відомі дефекти"),
         it.source ? h("tr", {}, h("th", {}, L("Source / version", "Джерело / версія")), h("td", {}, it.source)) : null)),
-    h("div", { class: "c-row", style: "margin-top:10px" }, it.href ? h("a", { class: "btn primary", style: "display:inline-flex;align-items:center", href: BASE + it.href }, L("Open", "Відкрити")) : null, test, ask),
+    h("div", { class: "c-row", style: "margin-top:10px" }, ask),
     res);
-}
-
-export async function mount(root) {
-  const data = await (await fetch(BASE + "data/catalog.json", { cache: "no-cache" })).json();
-  const owner = auth.owner;
-  const filters = ["all", "site", "planned", "research"]; let f = "all";
-  const grid = h("div", { class: "c-grid" });
-  const draw = () => grid.replaceChildren(...data.items.filter(i => f === "all" || i.status === f).map(i => itemCard(i, { owner })));
-  const seg = h("div", { class: "seg", role: "group" }, filters.map(k => {
-    const b = h("button", { type: "button", "aria-pressed": String(k === f), onclick: () => { f = k; for (const x of seg.children) x.setAttribute("aria-pressed", String(x === b)); draw(); } },
-      k === "all" ? L("All", "Усі") : L(STATUS[k][1], STATUS[k][2])); return b; }));
-  draw();
-  root.append(h("p", { class: "note" }, t(data.note)), seg, h("div", { style: "height:12px" }), grid,
-    owner ? h("p", { class: "note", style: "margin-top:16px" }, h("a", { href: BASE + "owner/#catalog" }, L("Private full catalog (owner) →", "Повний приватний каталог (власник) →"))) : null);
 }

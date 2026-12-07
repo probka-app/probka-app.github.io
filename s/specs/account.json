@@ -37,8 +37,8 @@
    "type": "footer",
    "props": {
     "text": {
-     "en": "YuVi Studio · free tools run on your device, nothing is uploaded · new section in testing",
-     "uk": "YuVi Studio · безкоштовні інструменти працюють на вашому пристрої, нічого не завантажується · новий розділ у тестуванні"
+     "en": "YuVi Studio",
+     "uk": "YuVi Studio"
     }
    }
   }
