@@ -81,6 +81,36 @@ export const auth = {
   },
   // a sign-in link (confirmation, recovery) lands anywhere under /s/ (also through the root forwarder): let supabase-js read
   // the hash, then send a recovery to the account page, where a new password is asked for
+  // D-01b: the bank returns to /?paid=<id> or /paid.html -> /?paid=1 (pay-create redirectUrl); the root forwarder passes the
+  // query to /s/. Nothing is paid or changed here: the account page only READS the status the server webhook wrote.
+  fromPaid() {
+    const u = new URL(location.href); if (!u.searchParams.has("paid")) return false;
+    try { sessionStorage.setItem("ys.paid", "1"); } catch {}
+    u.searchParams.delete("paid"); history.replaceState(null, "", u.pathname + u.search + u.hash);
+    if (PAGE !== "account") { location.replace(BASE + "account/" + location.hash); return true; }
+    return false;
+  },
+  // D-01b: read-only views of what the server already holds for this account (RLS: own rows / own folder only).
+  // Explicit columns: the card token is never requested.
+  async billing() {
+    const c = await sb();
+    const uid = this.user.id;                                            // audit A5-L-4: filtered here too, not by RLS alone
+    const s = await c.from("subscriptions").select("current_period_end,auto_renew,card_mask").eq("user_id", uid).maybeSingle();
+    const p = await c.from("payments").select("created_at,amount_kop,status,product,kind,provider,reversed_at").eq("user_id", uid).order("created_at", { ascending: false }).limit(20);
+    if (s.error || p.error) throw new Error((s.error || p.error).message);
+    return { sub: s.data, payments: p.data || [] };
+  },
+  async files() {
+    const c = await sb(), dir = this.user.id, st = c.storage.from("media");
+    const ls = async p => { const { data, error } = await st.list(p, { limit: 100, sortBy: { column: "created_at", order: "desc" } }); if (error) throw new Error(error.message); return data || []; };
+    const out = [];                                                   // files sit in <uid>/<kind>/<file> (e.g. cine/): two levels
+    for (const e of await ls(dir)) {
+      if (e.id) out.push({ path: dir + "/" + e.name, e });
+      else for (const f of await ls(dir + "/" + e.name)) if (f.id) out.push({ path: dir + "/" + e.name + "/" + f.name, e: f });
+    }
+    return out.map(({ path, e }) => ({ name: path.slice(dir.length + 1), size: e.metadata?.size || 0, at: e.created_at,
+      link: async () => { const r = await st.createSignedUrl(path, 600); if (r.error) throw new Error(r.error.message); return r.data.signedUrl; } }));
+  },
   async fromLink() {
     const q = new URLSearchParams(location.hash.slice(1));
     if (!q.has("access_token") && !q.has("error_description")) return false;
@@ -106,7 +136,7 @@ export const STYLE_KEYS = {
   padding: [0, 64], radius: [0, 40], shadow: ["none", "s", "m", "l"], width: [20, 100], minHeight: [0, 640], gap: [0, 48],
   border: ["none", "line", "accent"], animation: ["none", "fade", "rise"], fontFamily: ["system", "serif", "mono", "rounded"], hidden: "bool",
 };
-export const TOOL_ACTIONS = ["photo", "audio", "thumbnail", "motion", "catalog", "gallery", "account", "owner"];
+export const TOOL_ACTIONS = ["account", "owner"];                       // D-01c: the R1 product tools are retired from the active site
 const FONTS = { system: "var(--font)", serif: "Georgia, 'Times New Roman', serif", mono: "ui-monospace, Menlo, monospace", rounded: "ui-rounded, 'SF Pro Rounded', system-ui, sans-serif" };
 
 export function validStyle(k, v) {
@@ -201,13 +231,10 @@ export async function specHash(spec) {
 }
 
 // ---------- shell
-const NAV = [
-  ["", "🏠", "Home", "Головна"], ["tools/", "🧰", "Free tools", "Інструменти"], ["catalog/", "🧪", "Technologies", "Технології"],
-  ["gallery/", "🎞️", "Gallery", "Галерея"], ["account/", "👤", "Account", "Кабінет"],
-];
+const NAV = [["", "🏠", "Home", "Головна"], ["account/", "👤", "Account", "Акаунт"]];   // D-01c: no product pages
 function shell(page) {
   const here = location.pathname;
-  const cur = p => (BASE + p === here || (p === "tools/" && here.startsWith(BASE + "tools/"))) ? "page" : null;
+  const cur = p => BASE + p === here ? "page" : null;
   const top = h("header", { class: "top" }, h("div", { class: "wrap" },
     h("a", { class: "logo", href: BASE }, "YuVi ", h("b", {}, "Studio")),
     h("nav", { "aria-label": "main" }, NAV.map(([p, , en, uk]) => h("a", { href: BASE + p, "aria-current": cur(p) }, L(en, uk)))),
@@ -227,7 +254,7 @@ export async function boot(rerender = false) {
     if (spec) { document.documentElement.lang = LANG; const main = h("main", {}, h("div", { class: "wrap", id: "page" })); document.body.replaceChildren(main); await renderPage(spec, $("#page"), {}); return; }
   }
   document.documentElement.lang = LANG;
-  if (!booted) { try { if (await auth.fromLink()) return; } catch { /* a broken link: public mode */ } }
+  if (!booted) { try { if (await auth.fromLink()) return; } catch { /* a broken link: public mode */ } if (auth.fromPaid()) return; }
   if (!booted || rerender) { try { await auth.refresh(); } catch { /* offline auth: public mode */ } }
   booted = true;
   const res = await fetch(BASE + "specs/" + page + ".json", { cache: "no-cache" });

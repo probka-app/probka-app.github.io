@@ -1,11 +1,7 @@
-# Probka
+# YuVi Studio
 
-Сайт: https://probka-app.github.io
+Site: https://studio.yuvi.life (GitHub Pages from `main`).
 
-Конструктор коротких відео (формат «Рілс маркером») з підпискою та партнерською програмою.
-
-- `index.html` — сам конструктор
-- `server.js` — з'єднання з сервером (Supabase: вхід, оплата, баланс, виплати)
-- `a/` — таймлайни, плашки, шрифт, приклади
-
-Сервер (база й функції) — окремо, у Supabase-проєкті «Probka».
+Active site: `/s/` (sign-in, account, owner cabinet). `/` forwards to `/s/`; `paid.html` is the bank return page.
+The old constructor and the R1 tools were retired by owner decision D-01 (2026-12-03/04); their code stays in the Git history.
+`supabase/functions/` holds Edge Function sources; they are deployed separately and are not changed by the site.

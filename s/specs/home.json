@@ -7,179 +7,25 @@
    "type": "hero",
    "props": {
     "title": {
-     "en": "Make video content faster. Free tools that run on your phone.",
-     "uk": "Створюйте відеоконтент швидше. Безкоштовні інструменти просто на телефоні."
+     "en": "YuVi Studio",
+     "uk": "YuVi Studio"
     },
     "text": {
-     "en": "No sign-up, no upload, no queue. Your files never leave your device.",
-     "uk": "Без реєстрації, без завантаження, без черги. Ваші файли не залишають пристрій."
+     "en": "The site is being rebuilt on new YuVi video technologies. Sign in to your account.",
+     "uk": "Сайт оновлюється на нових відеотехнологіях YuVi. Увійдіть у свій акаунт."
     }
    },
    "children": [
     {
-     "id": "hero-cta",
+     "id": "hero-account",
      "type": "button",
      "props": {
       "text": {
-       "en": "Open free tools",
-       "uk": "Відкрити інструменти"
+       "en": "Account",
+       "uk": "Акаунт"
       },
-      "href": "/s/tools/",
+      "href": "/s/account/",
       "variant": "primary"
-     }
-    },
-    {
-     "id": "hero-cat",
-     "type": "button",
-     "props": {
-      "text": {
-       "en": "What we are building",
-       "uk": "Що ми розробляємо"
-      },
-      "href": "/s/catalog/"
-     }
-    }
-   ]
-  },
-  {
-   "id": "sec-tools",
-   "type": "section",
-   "children": [
-    {
-     "id": "h-tools",
-     "type": "heading",
-     "props": {
-      "text": {
-       "en": "Free tools",
-       "uk": "Безкоштовні інструменти"
-      }
-     }
-    },
-    {
-     "id": "grid-tools",
-     "type": "grid",
-     "children": [
-      {
-       "id": "card-photo",
-       "type": "card",
-       "props": {
-        "icon": "🖼️",
-        "title": {
-         "en": "Photo tools",
-         "uk": "Фото-інструменти"
-        },
-        "text": {
-         "en": "Crop, resize, compress, convert. JPG, WEBP, PNG.",
-         "uk": "Кадрування, розмір, стиснення, конвертація. JPG, WEBP, PNG."
-        },
-        "href": "/s/tools/photo/",
-        "badge": {
-         "en": "Free · works now",
-         "uk": "Безкоштовно · працює зараз"
-        },
-        "tone": "ok"
-       }
-      },
-      {
-       "id": "card-audio",
-       "type": "card",
-       "props": {
-        "icon": "🎚️",
-        "title": {
-         "en": "Audio trim",
-         "uk": "Обрізка аудіо"
-        },
-        "text": {
-         "en": "Cut, fade, volume, normalize. WAV export.",
-         "uk": "Обрізка, плавність, гучність, нормалізація. Експорт WAV."
-        },
-        "href": "/s/tools/audio/",
-        "badge": {
-         "en": "Free · works now",
-         "uk": "Безкоштовно · працює зараз"
-        },
-        "tone": "ok"
-       }
-      },
-      {
-       "id": "card-thumbnail",
-       "type": "card",
-       "props": {
-        "icon": "🔍",
-        "title": {
-         "en": "YouTube thumbnail preview",
-         "uk": "Прев'ю обкладинки YouTube"
-        },
-        "text": {
-         "en": "See up to 3 thumbnails at real sizes.",
-         "uk": "До 3 обкладинок у реальних розмірах."
-        },
-        "href": "/s/tools/thumbnail/",
-        "badge": {
-         "en": "Free · works now",
-         "uk": "Безкоштовно · працює зараз"
-        },
-        "tone": "ok"
-       }
-      },
-      {
-       "id": "card-motion",
-       "type": "card",
-       "props": {
-        "icon": "🎥",
-        "title": {
-         "en": "Photo → 5–8 s clip",
-         "uk": "Фото → кліп 5–8 с"
-        },
-        "text": {
-         "en": "Camera motion over your photo. MP4 for Shorts and Reels.",
-         "uk": "Рух камери над фото. MP4 для Shorts і Reels."
-        },
-        "href": "/s/tools/motion/",
-        "badge": {
-         "en": "Free · works now",
-         "uk": "Безкоштовно · працює зараз"
-        },
-        "tone": "ok"
-       }
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "id": "sec-honest",
-   "type": "section",
-   "children": [
-    {
-     "id": "h-honest",
-     "type": "heading",
-     "props": {
-      "text": {
-       "en": "Honest by design",
-       "uk": "Чесно за задумом"
-      }
-     }
-    },
-    {
-     "id": "t-honest",
-     "type": "text",
-     "props": {
-      "text": {
-       "en": "Each tool says what it can and cannot do. The photo-to-clip tool moves the camera; it does not animate people. The catalog shows what works today and what is still in research.",
-       "uk": "Кожен інструмент каже, що він уміє і чого ні. Інструмент «фото → кліп» рухає камеру, а не анімує людей. Каталог показує, що працює сьогодні, а що ще в дослідженні."
-      }
-     }
-    },
-    {
-     "id": "b-gallery",
-     "type": "button",
-     "props": {
-      "text": {
-       "en": "See real results",
-       "uk": "Реальні результати"
-      },
-      "href": "/s/gallery/"
      }
     }
    ]
@@ -189,8 +35,8 @@
    "type": "footer",
    "props": {
     "text": {
-     "en": "YuVi Studio · free tools run on your device, nothing is uploaded · new section in testing",
-     "uk": "YuVi Studio · безкоштовні інструменти працюють на вашому пристрої, нічого не завантажується · новий розділ у тестуванні"
+     "en": "YuVi Studio",
+     "uk": "YuVi Studio"
     }
    }
   }

@@ -1,12 +1,9 @@
-// YuVi: офлайн-заглушка і швидкий старт. Завжди спершу мережа — щоб у всіх була свіжа версія.
-const C = "yuvi-v1";
-self.addEventListener("install", e => { e.waitUntil(caches.open(C).then(c => c.addAll(["/", "/icon-192.png"])).catch(() => {})); self.skipWaiting(); });
-self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C).map(x => caches.delete(x))))); self.clients.claim(); });
-self.addEventListener("fetch", e => {
-  const r = e.request; if (r.method !== "GET") return;
-  const u = new URL(r.url); if (u.origin !== location.origin) return;
-  if (r.mode === "navigate") {
-    e.respondWith(fetch(r).then(res => { const cp = res.clone(); caches.open(C).then(c => c.put("/", cp)).catch(() => {}); return res; })
-      .catch(() => caches.match("/").then(m => m || new Response("<meta charset=utf-8><p style='font:16px sans-serif;padding:24px'>Немає інтернету. Перевір з'єднання і спробуй ще раз.</p>", { headers: { "Content-Type": "text/html; charset=utf-8" } }))));
-  }
-});
+// D-01 / audit A-L4: the old root service worker (cache "yuvi-v1") is retired. Browsers that still have it fetch this file
+// on their next visit; this version deletes the old caches, unregisters itself and reloads open pages. The new site (/s/)
+// registers no service worker of its own, so afterwards no worker is active. It caches nothing and answers no requests.
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", e => e.waitUntil((async () => {
+  for (const k of await caches.keys()) if (k.startsWith("yuvi-")) await caches.delete(k);
+  await self.registration.unregister();
+  for (const c of await self.clients.matchAll({ type: "window" })) c.navigate(c.url).catch(() => {});
+})()));
