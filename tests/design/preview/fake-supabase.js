@@ -35,7 +35,9 @@
       log("rpc:" + name);
       if (name === "is_owner") return { data: mode() === "owner", error: null };
       if (name === "owner_kv_get") return { data: kv()[a.p_key] ?? null, error: null };
-      if (name === "owner_kv_set") { const s = kv(); s[a.p_key] = a.p_value; put("pv.kv", s); return { error: null }; }
+      if (name === "owner_kv_set") {
+        if (get("pv.failKeys", []).includes(a.p_key)) { log("fail:" + a.p_key); return { error: { message: "synthetic write failure (test)" } }; }   // R3 partial-failure tests
+        const s = kv(); s[a.p_key] = a.p_value; put("pv.kv", s); return { error: null }; }
       return { data: null, error: null };
     },
     from: q,

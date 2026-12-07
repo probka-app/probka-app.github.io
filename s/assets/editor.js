@@ -2,7 +2,7 @@
 // It edits the same PageSpec the site renders; every change is a validated patch (patch.js). No code can be injected.
 import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, icon } from "./core.js";
 import { clone, applyPatch, applyGlobal, parseCommand, countType, TEXT_PROPS, LINK_PROPS, ADDABLE, CONTAINERS } from "./patch.js";
-import { checkSpec, SURFACES, TEXT, ACTION } from "./ds/conformance.js";
+import { checkSpec, contrast, SURFACES, TEXT, ACTION } from "./ds/conformance.js";
 
 const PAGES = ["home", "account", "owner"];
 const DEVICES = [["390", 390], ["820", 820], ["1280", 1280]];   // preview widths, px
@@ -12,9 +12,14 @@ const tn = ty => L(...(TN[ty] || [ty, ty]));
 let S = null;
 
 export function attach({ page, spec, global, source, root }) {
-  S = { page, root, source, spec: clone(spec), global: clone(global || { tokens: {}, typeStyles: {} }), base: null, sel: null, on: false,
+  // R3: the global design has two records. "uvt.global" is the APPROVED global design (also every existing record, as it is:
+  // nothing is migrated). "uvt.global.draft" holds unapproved global changes. Pages outside the editor always render the
+  // approved one; the draft is shown only while editing and becomes approved only through approve() after the check of all pages.
+  const approvedG = clone(global || { tokens: {}, typeStyles: {} });
+  S = { page, root, source, spec: clone(spec), global: clone(approvedG), globalApproved: approvedG, gdraft: false, base: null, sel: null, on: false,
     hist: [], fut: [], scope: "el", rec: null, saveT: 0, status: "", others: null, pending: null };
-  S.base = mergeGlobal(clone(spec), global);
+  S.base = mergeGlobal(clone(spec), approvedG);
+  ownerKV.get("uvt.global.draft").then(d => { if (d?.global && !S.hist.length) { S.global = clone(d.global); S.gdraft = gDiff(); if (S.on) rerender(); } }).catch(() => {});
   loadRec().catch(() => setStatus(L("Version history not loaded yet; saving will retry.", "Історію версій ще не завантажено; збереження спробує ще раз.")));
   const fab = h("button", { class: "ed-fab", onclick: () => toggle() }, icon("edit"), L("Edit", "Редагувати"));
   S.fab = fab; S.bar = h("div", { class: "ed-bar hidden", role: "dialog", "aria-label": "editor" });
@@ -36,7 +41,8 @@ function toggle(on = !S.on) {
   if (!on) { S.sel = null; clearHandles(); }
   rerender();
 }
-const display = () => mergeGlobal(S.spec, S.global);
+const gDiff = () => JSON.stringify(S.global) !== JSON.stringify(S.globalApproved);
+const display = () => mergeGlobal(S.spec, S.on ? S.global : S.globalApproved);   // the global draft is visible only while editing
 let rT = 0;
 function rerender(now = true) {
   clearTimeout(rT);
@@ -70,7 +76,10 @@ async function saveNow() {
   try {
     const rec = await loadRec(); rec.draft = S.spec; rec.draftAt = new Date().toISOString(); S.rec = rec;
     await ownerKV.set("uvt.page." + S.page, rec);
-    if (globalDirty) { await ownerKV.set("uvt.global", S.global); globalDirty = false; }
+    if (globalDirty) {                                             // R3: unapproved global changes go to the draft record only
+      await ownerKV.set("uvt.global.draft", gDiff() ? { global: S.global, at: new Date().toISOString(), base: await specHash(S.globalApproved) } : { global: null, cleared: new Date().toISOString() });   // a record, never a bare null
+      S.gdraft = gDiff(); globalDirty = false;
+    }
     S.source = "draft"; setStatus(L("Draft saved ", "Чернетку збережено ") + new Date().toLocaleTimeString().slice(0, 5));
   } catch (e) { setStatus(L("Not saved: ", "Не збережено: ") + e.message); }
 }
@@ -148,16 +157,16 @@ function color(val, on, role = TEXT) {
   return [...sw, other, sb("∅", () => on(null), { title: L("Clear", "Очистити") })];
 }
 function conformanceBox() {
-  const list = checkSpec(S.spec, S.global);
-  if (!list.length) return h("p", { class: "note", "data-conformance": "0" }, L("Design check: no conflicts with the YuVi palette.", "Перевірка дизайну: конфліктів із палітрою YuVi немає."));
-  return h("div", { class: "ed-conf", "data-conformance": String(list.length) },
+  const list = [...checkSpec(S.spec, S.global, { page: S.page }), ...(S.lastConflicts || [])];
+  const gnote = S.gdraft || gDiff() ? h("p", { class: "note", "data-gdraft": "1" }, L("Global design: unapproved draft (shown only while editing; other pages keep the approved one). ", "Глобальний дизайн: незатверджена чернетка (видно лише під час редагування; інші сторінки показують затверджений). "),
+    sb(L("Cancel global draft", "Скасувати глобальну чернетку"), cancelGlobalDraft)) : null;
+  if (!list.length) return h("div", {}, gnote, h("p", { class: "note", "data-conformance": "0" }, L("Design check: no conflicts.", "Перевірка дизайну: конфліктів немає.")));
+  return h("div", { class: "ed-conf", "data-conformance": String(list.length) }, gnote,
     h("p", { class: "err" }, L(`Design check: ${list.length} conflict(s). The draft is kept; approval waits until they are fixed.`, `Перевірка дизайну: конфліктів ${list.length}. Чернетку збережено; затвердження чекає виправлення.`)),
-    h("ul", { class: "note" }, list.slice(0, 8).map(x => h("li", {}, `${x.where} · ${x.key} ${x.value} → ${x.fix.value} (${x.rule})`))),
-    h("div", { class: "row" }, sb(L("Fix all in the draft", "Виправити все в чернетці"), () => tryPatch(list.map(x => x.fix), "design-fix")),
-      sb(L("Preview the fix", "Переглянути виправлення"), () => { try { const po = list.filter(x => !x.fix.global).map(x => x.fix), go = list.filter(x => x.fix.global).map(x => x.fix);
-        preview({ before: display(), after: mergeGlobal(po.length ? applyPatch(S.spec, po) : S.spec, go.length ? applyGlobal(S.global, go) : S.global) }); } catch (e) { setStatus(e.message); } })));
+    h("ul", { class: "note" }, list.slice(0, 10).map(x => h("li", {}, `${x.where} · ${x.key} ${x.value}${x.fix ? " → " + (x.fix.value ?? "—") : ""} (${x.rule})`))),
+    h("div", { class: "row" }, sb(L("Fix all in the draft", "Виправити все в чернетці"), () => { const { sp, g } = fixAllCandidate(); S.lastConflicts = null; commit(sp, g, "design-fix"); }),
+      sb(L("Preview the fix", "Переглянути виправлення"), () => { try { const { sp, g } = fixAllCandidate(); preview({ before: display(), after: mergeGlobal(sp, g) }); } catch (e) { setStatus(e.message); } })));
 }
-
 function panel() {
   if (!S.on) return;
   const c = S.sel ? findComp(S.spec, S.sel)?.c : null;
@@ -241,18 +250,97 @@ function preview(specs, width) {
 }
 
 // ---------- versions
+// R3: the state another page really shows after approval = its approved private version (or the public spec) + the global design
+async function approvedSpecOf(p) {
+  let spec = null;
+  try { const r = await ownerKV.get("uvt.page." + p); spec = (r?.versions || []).find(v => v.v === r.approved)?.spec || null; } catch (e) { throw new Error(p + ": " + e.message); }
+  if (!spec?.components) spec = await (await fetch(BASE + "specs/" + p + ".json", { cache: "no-cache" })).json();
+  return spec;
+}
+// every page that the global draft would change, checked with the draft global design. This page is checked twice: its
+// current approved version (in case only the global write succeeds) and the draft being approved.
+async function checkAllPages(g) {
+  const out = [];
+  for (const p of PAGES) {
+    const specs = p === S.page ? [["approved", await approvedSpecOf(p)]] : [["", await approvedSpecOf(p)]];
+    for (const [tag, sp] of specs) for (const x of checkSpec(sp, g, { page: p })) out.push({ ...x, where: `${p}${tag ? " (" + tag + ")" : ""} · ${x.where}`, fix: x.fix?.global ? x.fix : null });
+  }
+  return out;
+}
+// R3: DOM check of the draft as it is really rendered (computed colours, sizes, overlaps), in the current variant and width
+export function domAudit(root = S.root) {
+  const out = [], px = v => parseFloat(v) || 0;
+  const rgb = c => { const m = (c.match(/[\d.]+/g) || []).map(Number); return m.length >= 3 && (m.length < 4 || m[3] > 0.5) ? "#" + m.slice(0, 3).map(x => Math.round(x).toString(16).padStart(2, "0")).join("") : null; };
+  const bgOf = e => { for (let x = e; x; x = x.parentElement) { const b = rgb(getComputedStyle(x).backgroundColor); if (b) return b; } return "#000000"; };
+  const tab = document.querySelector(".tabbar"), tabH = tab && getComputedStyle(tab).display !== "none" ? tab.getBoundingClientRect().height : 0;
+  const docH = document.documentElement.scrollHeight;
+  for (const el of root.querySelectorAll("[data-cid]")) {
+    if (el.dataset.hidden) continue;
+    const id = el.dataset.cid, type = el.dataset.type, r = el.getBoundingClientRect();
+    if (el.closest(".c-tool")) continue;                              // tools have their own tested UI
+    for (const t of [el, ...el.querySelectorAll("h1,h3,p,span")]) {
+      if (t !== el && t.closest("[data-cid]") !== el) continue;
+      if (![...t.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+      const cs = getComputedStyle(t), fg = rgb(cs.color), bg = bgOf(t);
+      if (fg && contrast(fg, bg) < 4.5) out.push({ where: `${type} “${id}”`, key: "contrast (rendered)", value: `${fg} on ${bg} = ${contrast(fg, bg).toFixed(2)}:1`, rule: "measured on the page", fix: null });
+      if (px(cs.fontSize) < 12) out.push({ where: `${type} “${id}”`, key: "fontSize (rendered)", value: cs.fontSize, rule: "measured on the page", fix: null });
+    }
+    if (type === "button" && (r.height < 44 - 0.5 || r.width < 44 - 0.5)) out.push({ where: `button “${id}”`, key: "target (rendered)", value: `${Math.round(r.width)}×${Math.round(r.height)} px`, rule: "a button must be at least 44×44 px", fix: null });
+    const bottom = r.bottom + scrollY;
+    if (tabH && bottom > docH - tabH + 1) out.push({ where: `${type} “${id}”`, key: "overlap (rendered)", value: "tab bar", rule: "the end of the page stays under the phone tab bar", fix: null });
+  }
+  return out;
+}
+// «Виправити все»: fixes are applied, the draft is checked again, up to 4 rounds (a fix may reveal the next layer, e.g. a hidden button)
+function fixAllCandidate() {
+  let sp = S.spec, g = S.global;
+  for (let i = 0; i < 4; i++) {
+    const l = checkSpec(sp, g, { page: S.page }).filter(x => x.fix); if (!l.length) break;
+    const po = l.filter(x => !x.fix.global).map(x => x.fix), go = l.filter(x => x.fix.global).map(x => x.fix);
+    if (po.length) sp = applyPatch(sp, po); if (go.length) g = applyGlobal(g, go);
+  }
+  return { sp, g };
+}
+async function cancelGlobalDraft() {
+  try { await ownerKV.set("uvt.global.draft", { global: null, cleared: new Date().toISOString() }); } catch (e) { setStatus(L("Not cancelled: ", "Не скасовано: ") + e.message); return; }
+  S.hist.push({ spec: S.spec, global: S.global }); S.global = clone(S.globalApproved); S.gdraft = false; S.pending = null;
+  setStatus(L("Global draft cancelled. The approved global design is unchanged.", "Глобальну чернетку скасовано. Затверджений глобальний дизайн не змінено.")); rerender();
+}
+
 async function approve() {
-  const conflicts = checkSpec(S.spec, S.global);                    // D-06: automatic check before approval
+  // D-06: automatic check before approval — the effective model (all variants), the rendered page, and every page a global change reaches
+  const own = checkSpec(S.spec, S.global, { page: S.page }), dom = S.on ? domAudit() : [];
+  let all = [];
+  const gChanged = gDiff();
+  if (gChanged) { try { all = await checkAllPages(S.global); } catch (e) { setStatus(L("Other pages could not be checked; nothing was changed: ", "Не вдалося перевірити інші сторінки; нічого не змінено: ") + e.message); return; } }
+  const conflicts = [...own, ...dom, ...all];
+  S.lastConflicts = [...dom, ...all];
   if (conflicts.length) { setStatus(L(`Not approved: ${conflicts.length} design conflict(s). See the list below; the draft is kept.`, `Не затверджено: конфліктів дизайну ${conflicts.length}. Список нижче; чернетку збережено.`)); panel(); return; }
   const note = prompt(L("Version note (optional)", "Примітка до версії (необов'язково)"), S.lastLabel || "") ?? null; if (note === null) return;
   let rec; try { rec = await loadRec(); } catch (e) { setStatus(L("Version history could not be read; nothing was changed: ", "Не вдалося прочитати історію версій; нічого не змінено: ") + e.message); return; }
+  // R3 write order: (1) keep the previous approved global in its history, (2) approve the global, (3) clear its draft, (4) the page.
+  // Each record is written whole, so a failure leaves an earlier valid state: before (2) nothing changed; after (2) the new global
+  // was already checked against every page's approved version, including this one; the page draft then stays a draft.
+  if (gChanged) {
+    try {
+      const hist = (await ownerKV.get("uvt.global.versions")) || [];
+      hist.push({ at: new Date().toISOString(), global: S.globalApproved, hash: await specHash(S.globalApproved) });
+      await ownerKV.set("uvt.global.versions", hist.slice(-30));
+    } catch (e) { setStatus(L("Not approved, nothing changed (global history): ", "Не затверджено, нічого не змінено (історія глобального дизайну): ") + e.message); return; }
+    try { await ownerKV.set("uvt.global", S.global); }
+    catch (e) { setStatus(L("Not approved, nothing changed (global design): ", "Не затверджено, нічого не змінено (глобальний дизайн): ") + e.message); return; }
+    S.globalApproved = clone(S.global); S.gdraft = false;
+    try { await ownerKV.set("uvt.global.draft", { global: null, cleared: new Date().toISOString() }); } catch { /* the stale draft equals the approved design: harmless */ }
+  }
   const vs = rec.versions || [];
   const prev = vs.find(v => v.v === rec.approved); const v = (vs.reduce((m, x) => Math.max(m, x.v), 0)) + 1;
   vs.push({ v, spec: S.spec, global: S.global, at: new Date().toISOString(), note, base: prev ? await specHash(prev.spec) : "public", hash: await specHash(S.spec) });
-  rec.versions = vs.slice(-30); rec.approved = v; rec.draft = null; S.rec = rec;
-  try { await ownerKV.set("uvt.page." + S.page, rec); if (globalDirty) { await ownerKV.set("uvt.global", S.global); globalDirty = false; }
-    S.base = display(); S.source = "approved"; setStatus(L(`Approved v${v} (private). Public release goes through a release check.`, `Затверджено v${v} (приватно). Публічний випуск — через релізну перевірку.`)); }
-  catch (e) { setStatus(L("Error: ", "Помилка: ") + e.message); }
+  const next = { ...rec, versions: vs.slice(-30), approved: v, draft: null };
+  try { await ownerKV.set("uvt.page." + S.page, next); S.rec = next; globalDirty = false;
+    S.base = mergeGlobal(S.spec, S.globalApproved); S.source = "approved"; setStatus(L(`Approved v${v} (private). Public release goes through a release check.`, `Затверджено v${v} (приватно). Публічний випуск — через релізну перевірку.`)); }
+  catch (e) { S.rec = null; setStatus(gChanged ? L("The global design is approved (checked on all pages), but this page was not saved; its draft is kept. Try again: ", "Глобальний дизайн затверджено (перевірено на всіх сторінках), але цю сторінку не збережено; чернетку збережено. Спробуйте ще раз: ") + e.message
+    : L("Not approved, nothing changed: ", "Не затверджено, нічого не змінено: ") + e.message); }
+  panel();
 }
 
 // ---------- text commands: understand → show → plan → new version → before/after → accept / refine / reject

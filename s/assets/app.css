@@ -36,7 +36,6 @@ h3 { font-size: var(--yv-fs-m); font-weight: 600; margin: var(--yv-s5) 0 var(--y
 .chip { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--yv-target); min-width: var(--yv-target); padding: 0 10px;
   border: 1px solid var(--line); background: transparent; color: var(--mut); border-radius: var(--yv-radius); font-size: var(--yv-fs-s); text-decoration: none; }
 .chip:hover { color: var(--fg); background: var(--card); }
-@media (max-width: 720px) { .top nav { display: none; } .tabbar { display: flex; } }
 
 /* bottom tab bar on phones */
 .tabbar { display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--bg); border-top: 1px solid var(--line);
@@ -44,6 +43,10 @@ h3 { font-size: var(--yv-fs-m); font-weight: 600; margin: var(--yv-s5) 0 var(--y
 .tabbar a { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--yv-target);
   padding: 4px 2px; color: var(--mut); font-size: var(--yv-fs-xs); text-decoration: none; }
 .tabbar a[aria-current="page"] { color: var(--fg); font-weight: 600; }
+/* R3: this rule must come AFTER the base .tabbar rule. Before, it came first and lost, so on phones the top links were hidden and the
+   tab bar never appeared (no navigation at all below 720 px). main keeps 80 px + safe area at the bottom, so the end of a page
+   can always scroll above the bar; the preview-only variant bar sits above it. */
+@media (max-width: 720px) { .top nav { display: none; } .tabbar { display: flex; } }
 
 /* preview-only variant switch (ds/variant.js); absent unless ?yv= is used */
 .yv-vbar { position: fixed; z-index: 70; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 2px;
@@ -51,7 +54,7 @@ h3 { font-size: var(--yv-fs-m); font-weight: 600; margin: var(--yv-s5) 0 var(--y
 .yv-vbar button { min-width: var(--yv-target); min-height: var(--yv-target); border-radius: 999px; border: 0; background: transparent; color: var(--mut); font-weight: 600; font-size: var(--yv-fs-s); }
 .yv-vbar button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
 .yv-vbar span { padding: 0 8px 0 2px; }
-@media (max-width: 720px) { .yv-vbar span { display: none; } }
+@media (max-width: 720px) { .yv-vbar span { display: none; } .yv-vbar { bottom: calc(68px + env(safe-area-inset-bottom)); } }   /* above the phone tab bar */
 
 /* PageSpec components */
 .c-section { padding: var(--yv-s4) 0; }
@@ -144,7 +147,7 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
 .ed-bar .sbtn.sw { background: var(--sw); border-color: var(--yv-control-line); padding: 0; }
 .ed-bar .sbtn.sw.on { box-shadow: var(--yv-focus); }
 .ed-conf { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 4px; }
-.ed-fab { position: fixed; z-index: 45; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; min-height: var(--yv-target); padding: 0 16px;
+.ed-fab { position: fixed; z-index: 45; right: 14px; bottom: calc(68px + env(safe-area-inset-bottom));  /* R3: above the phone tab bar */ display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; min-height: var(--yv-target); padding: 0 16px;
   background: var(--yv-surface-2); color: var(--fg); border: 1px solid var(--yv-control-line); font-size: var(--yv-fs-s); font-weight: 600; box-shadow: 0 6px 18px rgba(0,0,0,.5); }
 @media (min-width: 721px) { .ed-fab { bottom: 20px; } }
 /* while editing, the bottom panel covers the lower screen: the Done button moves to the top so it can always be reached */

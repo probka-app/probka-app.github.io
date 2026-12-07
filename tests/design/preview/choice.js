@@ -1,6 +1,8 @@
 // Decision-screen DEMO for the design preview (R2). Synthetic content; shows how the shared DS components carry the owner's
 // interaction rules. It is NOT a product function: nothing is generated, sent or saved outside this tab.
-//   CTX-0013 / D-02: one screen, one decision, 2 or 4 visual choices; "Детальніше"; one more batch of choices.
+//   CTX-0013 / D-02: one screen, one decision, 2 or 4 visual choices; "Детальніше"; more choices come as the NEXT batch of 2/4
+//   (R3: never 8 at once), with a way back to the previous batch; a choice made in another batch stays chosen.
+//   R3: frames are hand-drawn schemes and the "recommended" mark is a demo example; nothing here is generated.
 //   D-09: first frame + motion scheme + short description; video only after the choice.
 //   D-03 / CTX-0014: compact Simple/Pro switch top-centre; «Доручити системі» inside Simple; go back and change a choice.
 //   D-10: approval is Так/Ні with details, going back and edits.
@@ -52,26 +54,28 @@ const STEPS = [
       { k: "lively", t: "Жвавий", d: "Коротші сцени, чіткий ритм.", plus: ["Тримає увагу"], minus: ["Менше часу на деталі"], rec: true } ],
     pro: [["pause", "Пауза між сценами", 0, 2, 0.5, 1, " с"]] },
 ];
-const S = { mode: "simple", step: 0, pick: {}, extra: {}, open: null, pro: {}, approved: null, changed: null };
+const S = { mode: "simple", step: 0, pick: {}, batch: {}, open: null, pro: {}, approved: null, changed: null };
+const batches = st => [st.options, ...(st.more ? [st.more] : [])];
+const allOf = st => batches(st).flat();
 
 function top() {
   const seg = el("div", { class: "yv-seg", role: "radiogroup", "aria-label": "Режим" }, ...[["simple", "Simple"], ["pro", "Pro"]].flatMap(([k, l]) => [
     el("input", { type: "radio", name: "mode", id: "m-" + k, value: k, checked: S.mode === k, onchange: () => { S.mode = k; draw(); } }), el("label", { for: "m-" + k }, l)]));
   const back = el("button", { class: "yv-btn yv-btn--icon", "aria-label": "Назад", disabled: S.step === 0 && S.approved == null, onclick: () => { if (S.approved != null) S.approved = null; else S.step--; S.changed = null; draw(); } },
     el("span", { "aria-hidden": "true", style: "font-size:22px;line-height:1" }, "‹"));
-  return [el("div", { class: "pv-top" }, back, seg, el("span")), el("p", { class: "pv-step" }, S.step < STEPS.length ? `Крок ${S.step + 1} з ${STEPS.length + 1}` : `Крок ${STEPS.length + 1} з ${STEPS.length + 1} · погодження`)];
+  return [el("div", { class: "pv-top" }, back, seg, el("span")), el("p", { class: "pv-step" }, S.step < STEPS.length ? `Крок ${S.step + 1} з ${STEPS.length + 1} · демо` : `Крок ${STEPS.length + 1} з ${STEPS.length + 1} · погодження`)];
 }
 function card(st, o) {
   const on = S.pick[st.id] === o.k;
   return el("button", { class: "pv-card", "aria-pressed": String(on), "data-k": o.k, onclick: () => { const was = S.pick[st.id]; S.pick[st.id] = o.k; S.open = o.k;
       if (was && was !== o.k && S.step < STEPS.length - 1 && S.pick[STEPS[S.step + 1].id]) S.changed = `Вибір «${st.id === "show" ? "показ" : "темп"}» змінено. Наступні кроки збережено; за потреби їх можна змінити.`; draw(); } },
-    frame(o.k), o.rec ? el("span", { class: "pv-rec" }, "рекомендовано") : null, el("b", {}, o.t));
+    frame(o.k), o.rec ? el("span", { class: "pv-rec", title: "Демонстраційна рекомендація, не результат аналізу" }, "рекомендовано · демо") : null, el("b", {}, o.t));
 }
 function detail(st) {
-  const o = [...st.options, ...(S.extra[st.id] ? st.more || [] : [])].find(x => x.k === S.open); if (!o) return null;
+  const o = (batches(st)[S.batch[st.id] || 0] || []).find(x => x.k === S.open); if (!o) return null;
   return el("details", { class: "yv-more pv-detail" }, el("summary", {}, "Детальніше: " + o.t),
     el("p", { class: "yv-sub" }, o.d), el("ul", {}, ...o.plus.map(p => el("li", {}, "+ " + p)), ...o.minus.map(m => el("li", {}, "− " + m))),
-    el("p", { class: "pv-note" }, "Відеоприклад створюється після вибору або за вашим запитом (D-09)."));
+    el("p", { class: "pv-note" }, "Демо: кадр і рекомендація — ручні схеми, тут нічого не генерується. У продукті відеоприклад створюється лише після вибору або за вашим запитом (D-09)."));
 }
 function proBox(st) {
   if (S.mode !== "pro" || !S.pick[st.id]) return null;
@@ -81,18 +85,22 @@ function proBox(st) {
       return el("label", {}, l, el("input", { type: "range", min: a, max: b, step: s, value: v[k], "aria-label": l, oninput: e => { v[k] = +e.target.value; out.textContent = v[k] + u; } }), out); }));
 }
 function stepView() {
-  const st = STEPS[S.step], list = [...st.options, ...(S.extra[st.id] ? st.more || [] : [])];
+  const st = STEPS[S.step], bs = batches(st), bi = S.batch[st.id] || 0, list = bs[bi];
+  const picked = allOf(st).find(o => o.k === S.pick[st.id]), pickedElsewhere = picked && !list.includes(picked);
   const recommended = st.options.find(o => o.rec);
   return [el("h1", { class: "pv-q" }, st.q),
     S.changed ? el("p", { class: "yv-note", role: "status" }, S.changed) : null,
+    bs.length > 1 ? el("p", { class: "pv-step", "data-batch": `${bi + 1}/${bs.length}` }, `Порція ${bi + 1} з ${bs.length}`) : null,
+    pickedElsewhere ? el("p", { class: "yv-note", "data-picked-elsewhere": "1" }, `Ваш вибір: «${picked.t}» (в іншій порції)`) : null,
     el("div", { class: "pv-grid" + (st.options.length === 2 ? " two" : ""), "data-count": String(list.length) }, ...list.map(o => card(st, o))),
     detail(st), proBox(st),
     el("div", { class: "pv-more" },
-      st.more && !S.extra[st.id] ? el("button", { class: "yv-btn", onclick: () => { S.extra[st.id] = true; draw(); } }, "Ще варіанти") : null,
-      S.mode === "simple" ? el("button", { class: "yv-btn", onclick: () => { S.pick[st.id] = recommended.k; S.open = recommended.k; draw(); } }, icon("spark"), "Доручити системі") : null)];
+      bi > 0 ? el("button", { class: "yv-btn", onclick: () => { S.batch[st.id] = bi - 1; S.open = null; draw(); } }, "Попередні варіанти") : null,
+      bi < bs.length - 1 ? el("button", { class: "yv-btn", onclick: () => { S.batch[st.id] = bi + 1; S.open = null; draw(); } }, "Ще варіанти") : null,
+      S.mode === "simple" ? el("button", { class: "yv-btn", onclick: () => { S.pick[st.id] = recommended.k; S.open = recommended.k; S.batch[st.id] = 0; draw(); } }, icon("spark"), "Доручити системі") : null)];
 }
 function approveView() {
-  const names = STEPS.map(st => [st, [...st.options, ...(st.more || [])].find(o => o.k === S.pick[st.id])]);
+  const names = STEPS.map(st => [st, allOf(st).find(o => o.k === S.pick[st.id])]);
   if (S.approved === true) return [el("h1", { class: "pv-q" }, "План погоджено"), el("p", { class: "yv-status yv-status--ok" }, "Так · збережено лише в цій вкладці"),
     el("p", { class: "pv-note" }, "Демонстрація: нічого не створено й не надіслано."), el("button", { class: "yv-btn", onclick: () => { S.approved = null; draw(); } }, "Повернутися й змінити")];
   if (S.approved === false) return [el("h1", { class: "pv-q" }, "Не погоджено"), el("p", { class: "yv-sub" }, "Оберіть, що змінити:"),
