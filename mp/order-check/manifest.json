@@ -18,7 +18,7 @@
   "data": "synthetic-only",
   "pricing": { "hypothesis_uah": null, "confirmed": false },
   "payment": "none",
-  "tests": { "cmd": "node --test mp/order-check/tests/*.test.mjs", "commit": null, "result": null },
+  "tests": { "cmd": "node --test \"mp/order-check/tests/*.test.mjs\"", "commit": null, "result": null },
   "limits": [
     "Technical match of two files only; no accounting, tax or legal status.",
     "One payment row references exactly one order ID; payments covering several orders are not split.",

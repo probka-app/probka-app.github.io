@@ -186,3 +186,9 @@ test("demo/demo.js matches demo/*.csv byte for byte", async () => {
   assert.equal(DEMO_ORDERS, readFileSync(dir + "orders.csv", "utf8"));
   assert.equal(DEMO_PAYMENTS, readFileSync(dir + "payments.csv", "utf8"));
 });
+test("app.js never posts data to other windows; manifest.json is strict JSON", () => {
+  const app = readFileSync(fileURLToPath(new URL("../app.js", import.meta.url)), "utf8");
+  for (const w of ["postMessage", "window.parent", "window.opener", "fetch(", "localStorage", "sessionStorage", "indexedDB", "innerHTML"]) assert.ok(!app.includes(w), w);
+  const m = JSON.parse(readFileSync(fileURLToPath(new URL("../manifest.json", import.meta.url)), "utf8"));
+  assert.equal(m.schema, "yuvi.mp/v0"); assert.equal(m.network, "none"); assert.equal(m.data, "synthetic-only");
+});

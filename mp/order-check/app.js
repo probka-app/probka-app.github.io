@@ -1,4 +1,4 @@
-// YUVI-MP-003 Order Check — UI. Only DOM + local File API. All text is inserted with textContent (no innerHTML).
+// YUVI-MP-003 Order Check — UI. Only DOM + local File API. All text is inserted with textContent (never via HTML strings).
 import { reconcile, parseCSV, detectColumns, ordersReportCSV, paymentsReportCSV, formatMinor, STATUS_UA, ENGINE_VERSION } from "./engine.js";
 import { DEMO_ORDERS, DEMO_PAYMENTS } from "./demo/demo.js";
 
@@ -106,17 +106,14 @@ for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("c
   state.filter = b.dataset.f; for (const x of document.querySelectorAll(".tabs button")) x.classList.toggle("on", x === b); renderOrders();
 });
 
-// Contract yuvi.mp/v0 §5: try a[download]; inside an iframe also post bytes to the parent (extension point only).
+// Contract yuvi.mp/v0.1 §5: a[download] only. No data is ever sent to a parent, opener or any other window.
 function save(name, mime, text) {
-  const bytes = new TextEncoder().encode(text);
   try {
-    const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    const url = URL.createObjectURL(new Blob([new TextEncoder().encode(text)], { type: mime }));
     const a = el("a", { href: url, download: name }); document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
-  } catch { /* blocked: fall through to text view */ }
-  const framed = window.parent !== window;
-  if (framed) { try { window.parent.postMessage({ type: "yuvi.mp.save/v0", name, mime, bytes }, "*"); } catch { /* ignore */ } }
-  $("saveNote").textContent = framed ? "Якщо файл не з’явився (у вбудованому перегляді завантаження можуть бути заблоковані) — натисніть «Показати як текст» і скопіюйте." : `Файл ${name} збережено браузером (перевірте «Завантаження»).`;
+  } catch { /* blocked: the text view below still works */ }
+  $("saveNote").textContent = `Якщо файл ${name} не з’явився у «Завантаженнях» (у вбудованому перегляді завантаження блокуються) — натисніть «Показати як текст» і скопіюйте.`;
   $("saveNote").hidden = false;
 }
 const stamp = () => new Date().toISOString().slice(0, 10).replace(/-/g, "");
