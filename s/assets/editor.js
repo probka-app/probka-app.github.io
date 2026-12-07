@@ -323,9 +323,11 @@ async function approve() {
   // was already checked against every page's approved version, including this one; the page draft then stays a draft.
   if (gChanged) {
     try {
-      const hist = (await ownerKV.get("uvt.global.versions")) || [];
-      hist.push({ at: new Date().toISOString(), global: S.globalApproved, hash: await specHash(S.globalApproved) });
-      await ownerKV.set("uvt.global.versions", hist.slice(-30));
+      const hist = (await ownerKV.get("uvt.global.versions")) || [], hash = await specHash(S.globalApproved);
+      if (hist[hist.length - 1]?.hash !== hash) {                  // a retry after a failed write does not add the same entry twice
+        hist.push({ at: new Date().toISOString(), global: S.globalApproved, hash });
+        await ownerKV.set("uvt.global.versions", hist.slice(-30));
+      }
     } catch (e) { setStatus(L("Not approved, nothing changed (global history): ", "Не затверджено, нічого не змінено (історія глобального дизайну): ") + e.message); return; }
     try { await ownerKV.set("uvt.global", S.global); }
     catch (e) { setStatus(L("Not approved, nothing changed (global design): ", "Не затверджено, нічого не змінено (глобальний дизайн): ") + e.message); return; }
