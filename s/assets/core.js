@@ -136,7 +136,7 @@ export const STYLE_KEYS = {
   padding: [0, 64], radius: [0, 40], shadow: ["none", "s", "m", "l"], width: [20, 100], minHeight: [0, 640], gap: [0, 48],
   border: ["none", "line", "accent"], animation: ["none", "fade", "rise"], fontFamily: ["system", "serif", "mono", "rounded"], hidden: "bool",
 };
-export const TOOL_ACTIONS = ["photo", "audio", "thumbnail", "motion", "catalog", "gallery", "account", "owner"];
+export const TOOL_ACTIONS = ["account", "owner"];                       // D-01c: the R1 product tools are retired from the active site
 const FONTS = { system: "var(--font)", serif: "Georgia, 'Times New Roman', serif", mono: "ui-monospace, Menlo, monospace", rounded: "ui-rounded, 'SF Pro Rounded', system-ui, sans-serif" };
 
 export function validStyle(k, v) {
@@ -231,13 +231,10 @@ export async function specHash(spec) {
 }
 
 // ---------- shell
-const NAV = [
-  ["", "🏠", "Home", "Головна"], ["tools/", "🧰", "Free tools", "Інструменти"], ["catalog/", "🧪", "Technologies", "Технології"],
-  ["gallery/", "🎞️", "Gallery", "Галерея"], ["account/", "👤", "Account", "Кабінет"],
-];
+const NAV = [["", "🏠", "Home", "Головна"], ["account/", "👤", "Account", "Акаунт"]];   // D-01c: no product pages
 function shell(page) {
   const here = location.pathname;
-  const cur = p => (BASE + p === here || (p === "tools/" && here.startsWith(BASE + "tools/"))) ? "page" : null;
+  const cur = p => BASE + p === here ? "page" : null;
   const top = h("header", { class: "top" }, h("div", { class: "wrap" },
     h("a", { class: "logo", href: BASE }, "YuVi ", h("b", {}, "Studio")),
     h("nav", { "aria-label": "main" }, NAV.map(([p, , en, uk]) => h("a", { href: BASE + p, "aria-current": cur(p) }, L(en, uk)))),

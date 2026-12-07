@@ -1,14 +1,13 @@
 // Owner cabinet (private). Everything here reads/writes the existing owner-only store (owner_kv RPCs, server checks is_owner()).
 // Nothing private is shipped in this public file: private content lives in the owner's database rows.
-import { h, t, L, BASE, auth, ownerKV, download } from "../core.js";
+import { h, t, L, BASE, auth, ownerKV, download, sb } from "../core.js";
 import { itemCard, badge, STATUS } from "./catalog.js";
-import { run, TESTS } from "./selftest.js";
 
-export const PAGES = ["home", "tools", "photo", "audio", "thumbnail", "motion", "catalog", "gallery", "account", "owner"];
+export const PAGES = ["home", "account", "owner"];
 const when = s => s ? new Date(s).toLocaleString() : "—";
 
 async function catalogTab(box) {
-  const pub = await (await fetch(BASE + "data/catalog.json", { cache: "no-cache" })).json();
+  const pub = { items: [] };                                       // D-01c + D-05: no public catalog file; the catalog is private (owner_kv)
   let priv = null; try { priv = await ownerKV.get("uvt.catalog.v1"); } catch {}
   const file = h("input", { type: "file", accept: "application/json", style: "display:none", onchange: async e => {
     const f = e.target.files[0]; if (!f) return;
@@ -22,8 +21,8 @@ async function catalogTab(box) {
   const draw = () => grid.replaceChildren(...items.filter(i => (st === "all" || i.status === st) && (!q || JSON.stringify(i).toLowerCase().includes(q))).slice(0, 300).map(i => itemCard(i, { owner: true })));
   box.replaceChildren(
     priv ? h("p", { class: "note" }, L(`Private catalog v${priv.version || "?"}: ${items.length} items, updated ${when(priv.updated)}.`, `Приватний каталог v${priv.version || "?"}: ${items.length} позицій, оновлено ${when(priv.updated)}.`))
-      : h("p", { class: "note" }, L("The private catalog is not in your store yet. Showing the public part. Import the file catalog_private.json from the project files (it stays private in your account):",
-          "Приватного каталогу ще немає у вашому сховищі. Показано публічну частину. Імпортуйте файл catalog_private.json з файлів проєкту (він лишається приватним у вашому акаунті):")),
+      : h("p", { class: "note" }, L("The private catalog is not in your store yet. Import the file catalog_private.json from the project files (it stays private in your account):",
+          "Приватного каталогу ще немає у вашому сховищі. Імпортуйте файл catalog_private.json з файлів проєкту (він лишається приватним у вашому акаунті):")),
     h("div", { class: "c-row" }, h("label", { class: "btn", style: "display:inline-flex;align-items:center" }, file, L("Import catalog file", "Імпортувати файл каталогу"))), alertBox,
     h("div", { class: "c-row", style: "margin:8px 0" }, Object.entries(counts).map(([k, n]) => h("span", {}, badge(k), " ", n))),
     h("input", { type: "search", placeholder: L("Search…", "Пошук…"), style: "width:100%;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0",
@@ -77,31 +76,28 @@ async function versionsTab(box) {
   box.replaceChildren(h("p", { class: "note" }, L("Approved versions are visible only to you. Publishing to everyone goes through a release check (a separate pull request), never directly from the editor.",
     "Затверджені версії бачите лише ви. Публікація для всіх іде через релізну перевірку (окремий pull request), ніколи напряму з редактора.")), ...rows);
 }
-export const pagePath = p => ({ home: "", tools: "tools/", photo: "tools/photo/", audio: "tools/audio/", thumbnail: "tools/thumbnail/", motion: "tools/motion/" })[p] ?? p + "/";
+export const pagePath = p => p === "home" ? "" : p + "/";
 
-function economicsTab(box) {
-  const ops = [["photo", L("Photo export", "Експорт фото")], ["audio", L("Audio trim", "Обрізка аудіо")], ["thumbnail", L("Thumbnail check", "Перевірка обкладинки")], ["motion", L("Photo → clip", "Фото → кліп")]];
-  const n = h("input", { type: "number", value: 1000, min: 0, style: "width:120px" }), price = h("input", { type: "number", value: 0, min: 0, step: 0.01, style: "width:120px" });
-  const out = h("p", {}); const calc = () => { out.textContent = L("Mock revenue: $", "Макетний дохід: $") + (n.valueAsNumber * price.valueAsNumber || 0).toFixed(2) + L(" · our compute cost: $0 (runs on the user's device)", " · наші витрати на обчислення: $0 (працює на пристрої користувача)"); };
-  n.oninput = price.oninput = calc; calc();
+// D-01c: owner-only read view of the 27 video specs (public.dev_specs). RLS on the server allows them only when is_owner();
+// this page never writes, deletes or changes their owner.
+const SPEC_COLS = "id,title,status,created_at,url,channel,yt_title,mins,learned,err,spec";
+async function specsTab(box) {
+  const { data, error } = await (await sb()).from("dev_specs").select(SPEC_COLS).order("created_at", { ascending: false }).limit(200);
+  if (error) { box.replaceChildren(h("p", { class: "err" }, error.message)); return; }
+  const rows = data || [];
   box.replaceChildren(
-    h("p", { class: "badge warn", style: "font-size:14px" }, L("MOCK / SANDBOX. Not approved prices. No real payments are created here.", "МАКЕТ / ПІСОЧНИЦЯ. Ціни не затверджені. Реальні платежі тут не створюються.")),
-    h("table", { class: "table" }, h("tr", {}, h("th", {}, L("Operation", "Операція")), h("th", {}, L("Where it runs", "Де виконується")), h("th", {}, L("Our cost per run", "Наші витрати за запуск")), h("th", {}, L("Free limit", "Безкоштовний ліміт"))),
-      ops.map(([, name]) => h("tr", {}, h("td", {}, name), h("td", {}, L("user's device", "пристрій користувача")), h("td", {}, "$0"), h("td", {}, L("unlimited", "без ліміту"))))),
-    h("p", { class: "note" }, L("Finance rules come from your approved requirements and are not changed here.", "Фінансові правила — з ваших затверджених вимог; тут вони не змінюються.")),
-    h("h3", {}, L("Sandbox calculator", "Калькулятор-пісочниця")),
-    h("div", { class: "c-row" }, h("label", {}, L("Operations / month ", "Операцій / місяць "), n), h("label", {}, L("Mock price, $ ", "Макетна ціна, $ "), price)), out);
-}
-
-function testsTab(box) {
-  const tb = h("table", { class: "table" });
-  const go = async () => {
-    tb.replaceChildren(h("tr", {}, h("th", {}, L("Test", "Тест")), h("th", {}, L("Result", "Результат")), h("th", {}, "ms")));
-    for (const k of Object.keys(TESTS)) { const tr = h("tr", {}, h("td", {}, k), h("td", {}, "…"), h("td", {})); tb.append(tr); const r = await run(k);
-      tr.children[1].textContent = (r.ok ? "✅ " : r.skipped ? "⚠️ " : "❌ ") + r.detail; tr.children[2].textContent = r.ms; }
-  };
-  box.replaceChildren(h("p", { class: "note" }, L("Runs the real tool code on generated input in this browser. On your iPhone this is the real-device check.", "Запускає справжній код інструментів на згенерованих даних у цьому браузері. На вашому iPhone це перевірка на реальному пристрої.")),
-    h("button", { class: "btn primary", onclick: go }, L("Run all self-tests", "Запустити всі самоперевірки")), tb);
+    h("p", { class: "note" }, L(`Video specs: ${rows.length}. Read only; visible only to the owner (the server checks it).`,
+      `Специфікації відео: ${rows.length}. Лише перегляд; бачить тільки власник (перевіряє сервер).`)),
+    rows.length ? h("div", { "data-k": "specs" }, rows.map(r => h("details", { class: "tool", style: "margin-bottom:8px" },
+      h("summary", {}, h("b", {}, r.title || r.yt_title || r.url || r.id), " · ", r.status || "—", " · ", when(r.created_at)),
+      h("table", { class: "table" },
+        r.url ? h("tr", {}, h("th", { style: "width:34%" }, L("Source", "Джерело")), h("td", {}, r.url)) : null,
+        r.channel ? h("tr", {}, h("th", {}, L("Channel", "Канал")), h("td", {}, r.channel)) : null,
+        r.mins != null ? h("tr", {}, h("th", {}, L("Minutes", "Хвилин")), h("td", {}, String(r.mins))) : null,
+        r.err ? h("tr", {}, h("th", {}, L("Error", "Помилка")), h("td", {}, r.err)) : null),
+      r.spec ? h("pre", { style: "white-space:pre-wrap;max-height:50vh;overflow:auto;font-size:13px" }, r.spec) : null,
+      h("div", { class: "c-row" }, h("button", { class: "btn", onclick: () => download(new Blob([JSON.stringify(r, null, 1)], { type: "application/json" }), `spec-${r.id}.json`) }, L("Export", "Експорт"))))))
+      : h("p", { class: "note" }, L("No video specs.", "Специфікацій немає.")));
 }
 
 export async function mount(root) {
@@ -111,7 +107,7 @@ export async function mount(root) {
     return;
   }
   const TABS = [["catalog", L("Technologies", "Технології"), catalogTab], ["requests", L("Requests", "Запити"), requestsTab], ["versions", L("Versions", "Версії"), versionsTab],
-    ["tests", L("Testing", "Тестування"), testsTab], ["economics", L("Economics (mock)", "Економіка (макет)"), economicsTab]];
+    ["specs", L("Video specs", "Специфікації"), specsTab]];
   const box = h("div", { style: "margin-top:14px" });
   const seg = h("div", { class: "seg", role: "tablist" });
   const open = k => { const tab = TABS.find(x => x[0] === k) || TABS[0]; for (const b of seg.children) b.setAttribute("aria-pressed", String(b.dataset.k === tab[0]));

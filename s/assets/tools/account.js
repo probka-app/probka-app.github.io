@@ -114,11 +114,11 @@ export async function mount(root) {
       return;
     }
     const pass = input("password", "current-password");
-    put(h("p", { class: "note" }, L("Free tools work without an account.", "Безкоштовні інструменти працюють без акаунта.")), note,
+    put(note,
       form([h("label", {}, L("Email", "Пошта")), email, h("label", {}, L("Password", "Пароль")), pass], L("Sign in", "Увійти"), async () => {
         await auth.signIn(email.value.trim(), pass.value); location.reload();
       }),
-      links(["signup", L("Create an account", "Створити акаунт")], ["reset", L("Forgot the password?", "Забули пароль?")]));
+      links(["reset", L("Forgot the password?", "Забули пароль?")]));   // D-01c: registration stays closed (owner, R5b); the sign-up form is kept for later
   };
   draw();
 }
