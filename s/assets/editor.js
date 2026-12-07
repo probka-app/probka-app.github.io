@@ -1,10 +1,10 @@
 // Owner design editor. Loaded only when the server says the signed-in user is the owner (rpc is_owner).
 // It edits the same PageSpec the site renders; every change is a validated patch (patch.js). No code can be injected.
-import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS } from "./core.js";
+import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, icon } from "./core.js";
 import { clone, applyPatch, applyGlobal, parseCommand, countType, TEXT_PROPS, LINK_PROPS, ADDABLE, CONTAINERS } from "./patch.js";
 
 const PAGES = ["home", "account", "owner"];
-const DEVICES = [["📱", 390], ["▭", 820], ["🖥", 1280]];
+const DEVICES = [["390", 390], ["820", 820], ["1280", 1280]];   // preview widths, px
 const TN = { hero: ["hero blocks", "головні блоки"], section: ["sections", "секції"], heading: ["headings", "заголовки"], text: ["texts", "тексти"], button: ["buttons", "кнопки"],
   grid: ["grids", "сітки"], card: ["cards", "картки"], image: ["images", "зображення"], tool: ["tools", "інструменти"], footer: ["footers", "підвали"] };
 const tn = ty => L(...(TN[ty] || [ty, ty]));
@@ -14,8 +14,8 @@ export function attach({ page, spec, global, source, root }) {
   S = { page, root, source, spec: clone(spec), global: clone(global || { tokens: {}, typeStyles: {} }), base: null, sel: null, on: false,
     hist: [], fut: [], scope: "el", rec: null, saveT: 0, status: "", others: null, pending: null };
   S.base = mergeGlobal(clone(spec), global);
-  loadRec().catch(() => setStatus("⚠️ " + L("Version history not loaded yet; saving will retry.", "Історію версій ще не завантажено; збереження спробує ще раз.")));
-  const fab = h("button", { class: "ed-fab", onclick: () => toggle() }, "✏️ " + L("Edit", "Редагувати"));
+  loadRec().catch(() => setStatus(L("Version history not loaded yet; saving will retry.", "Історію версій ще не завантажено; збереження спробує ще раз.")));
+  const fab = h("button", { class: "ed-fab", onclick: () => toggle() }, icon("edit"), L("Edit", "Редагувати"));
   S.fab = fab; S.bar = h("div", { class: "ed-bar hidden", role: "dialog", "aria-label": "editor" });
   document.body.append(fab, S.bar);
   root.addEventListener("click", onClick, true);
@@ -31,7 +31,7 @@ async function loadRec() {
 }
 function toggle(on = !S.on) {
   S.on = on; document.body.classList.toggle("ed-on", on); S.bar.classList.toggle("hidden", !on);
-  S.fab.textContent = on ? "✓ " + L("Done", "Готово") : "✏️ " + L("Edit", "Редагувати");
+  S.fab.replaceChildren(icon(on ? "check" : "edit"), on ? L("Done", "Готово") : L("Edit", "Редагувати"));
   if (!on) { S.sel = null; clearHandles(); }
   rerender();
 }
@@ -56,7 +56,7 @@ function tryPatch(ops, label) {
   try {
     const pageOps = ops.filter(o => !o.global), globOps = ops.filter(o => o.global);
     commit(pageOps.length ? applyPatch(S.spec, pageOps) : S.spec, globOps.length ? applyGlobal(S.global, globOps) : S.global, label);
-  } catch (e) { setStatus("❌ " + e.message); }
+  } catch (e) { setStatus(L("Error: ", "Помилка: ") + e.message); }
 }
 
 // ---------- autosave (draft) to the owner store + local backup
@@ -71,7 +71,7 @@ async function saveNow() {
     await ownerKV.set("uvt.page." + S.page, rec);
     if (globalDirty) { await ownerKV.set("uvt.global", S.global); globalDirty = false; }
     S.source = "draft"; setStatus(L("Draft saved ", "Чернетку збережено ") + new Date().toLocaleTimeString().slice(0, 5));
-  } catch (e) { setStatus("❌ " + L("Not saved: ", "Не збережено: ") + e.message); }
+  } catch (e) { setStatus(L("Not saved: ", "Не збережено: ") + e.message); }
 }
 function setStatus(x) { S.status = x; const el = S.bar.querySelector("[data-status]"); if (el) el.textContent = x; }
 
@@ -225,14 +225,14 @@ function preview(specs, width) {
 // ---------- versions
 async function approve() {
   const note = prompt(L("Version note (optional)", "Примітка до версії (необов'язково)"), S.lastLabel || "") ?? null; if (note === null) return;
-  let rec; try { rec = await loadRec(); } catch (e) { setStatus("❌ " + L("Version history could not be read; nothing was changed: ", "Не вдалося прочитати історію версій; нічого не змінено: ") + e.message); return; }
+  let rec; try { rec = await loadRec(); } catch (e) { setStatus(L("Version history could not be read; nothing was changed: ", "Не вдалося прочитати історію версій; нічого не змінено: ") + e.message); return; }
   const vs = rec.versions || [];
   const prev = vs.find(v => v.v === rec.approved); const v = (vs.reduce((m, x) => Math.max(m, x.v), 0)) + 1;
   vs.push({ v, spec: S.spec, global: S.global, at: new Date().toISOString(), note, base: prev ? await specHash(prev.spec) : "public", hash: await specHash(S.spec) });
   rec.versions = vs.slice(-30); rec.approved = v; rec.draft = null; S.rec = rec;
   try { await ownerKV.set("uvt.page." + S.page, rec); if (globalDirty) { await ownerKV.set("uvt.global", S.global); globalDirty = false; }
     S.base = display(); S.source = "approved"; setStatus(L(`Approved v${v} (private). Public release goes through a release check.`, `Затверджено v${v} (приватно). Публічний випуск — через релізну перевірку.`)); }
-  catch (e) { setStatus("❌ " + e.message); }
+  catch (e) { setStatus(L("Error: ", "Помилка: ") + e.message); }
 }
 
 // ---------- text commands: understand → show → plan → new version → before/after → accept / refine / reject
@@ -270,5 +270,5 @@ function commandBox(c) {
 }
 async function logReq(r) {
   try { const all = (await ownerKV.get("uvt.requests")) || []; const i = all.findIndex(x => x.id === r.id); if (i >= 0) all[i] = { ...all[i], ...r }; else all.push(r); await ownerKV.set("uvt.requests", all.slice(-500)); }
-  catch (e) { setStatus("❌ " + e.message); }
+  catch (e) { setStatus(L("Error: ", "Помилка: ") + e.message); }
 }

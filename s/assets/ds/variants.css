@@ -1,0 +1,21 @@
+/* YuVi Design System — CANDIDATE variants for the owner's choice (YUVI-DESIGN-IMPLEMENT-001). NOT APPROVED.
+   Two open questions from the owner's sources, shown together as 4 whole variants on the same real pages:
+     1) the main button: blue (DS v0.1) or white;
+     2) shape and surfaces: compact (radius 10, surfaces #101010/#181818) or soft (radius 18, slightly lighter surfaces #141414/#1f1f1f).
+   A = DS v0.1 as written (default, also when no variant is set) · B = white button · C = soft · D = soft + white button.
+   Blue stays the colour of links and focus in every variant; green/red stay status only; the background is always black.
+   A variant is switched on only by data-yv-variant on <html> (set by variant.js from ?yv=b|c|d in the private preview).
+   After the owner picks one, its values move into tokens.css and this file is deleted. */
+:root[data-yv-variant="b"], :root[data-yv-variant="d"] {
+  --yv-primary-bg: #ffffff;
+  --yv-primary-fg: #000000;
+  --yv-primary-hover: #e6e6e6;
+}
+:root[data-yv-variant="c"], :root[data-yv-variant="d"] {
+  --yv-surface-1: #141414;
+  --yv-surface-2: #1f1f1f;
+  --yv-border: #333333;
+  --yv-radius: 18px;
+  --yv-radius-s: 12px;
+  --yv-card-pad: var(--yv-s4);
+}
