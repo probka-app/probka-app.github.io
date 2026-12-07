@@ -1,31 +1,44 @@
 # Price Guard (MP-001) — prototype
 
-Status: **draft**, contract `yuvi.mp/v0`. Not deployed. Synthetic demo data only.
+Status: **draft**, contract `yuvi.mp/v0.1` (proposal). Not deployed. Synthetic demo data only.
 
 ## What it does
 Compares an old and a new CSV price list by SKU, entirely in the browser:
 - auto-detects `;` `,` TAB delimiters, BOM, quoted fields, UTF-8 or Windows-1251;
 - guesses SKU / price / name columns from Ukrainian or English headers; the user can change them;
-- statuses: unchanged, up, down (UAH and %), new, missing, duplicate SKU, ambiguous SKU, price error;
-- price errors: empty, zero, negative, text, malformed and ambiguous numbers (`1,250`);
-- flags sharp changes at or above a user threshold (default 30 %);
-- report CSV: UTF-8 BOM, `;`, decimal comma, CSV-injection-safe (`'` before `= + - @ TAB CR`),
-  plus on-screen view and "Показати як текст".
+- statuses: unchanged, up, down (UAH and %), new, missing, duplicate SKU, ambiguous SKU, data error;
+- strict price grammar (see `engine.js`): thousands groups of exactly 3 digits, one UAH marker at an edge,
+  at most 2 significant decimals, ≤ 1 000 000 000 UAH; `1,250`/`1.250`, `12 34`, `1грн2`, other currencies,
+  zero, negative and empty prices are refused with a reason;
+- flags sharp changes at or above a user threshold (default 30 %).
+
+## Fail-closed behaviour
+- An unclosed quote, an empty/header-only file or a one-column file blocks that file entirely.
+- Rows with a wrong number of cells or text after a closing quote are skipped and listed; their SKU gets
+  "data error, no verdict" instead of new/missing; other new/missing verdicts get a partial-data warning.
+- The report starts with a completeness row and lists every skipped row and warning.
+- In the UI every new input (file, paste, clearing, demo) drops the previous table and result first;
+  stale async reads are discarded; column or threshold changes invalidate the report;
+  compare and export are disabled until the inputs are valid.
+
+## Output
+Report CSV: UTF-8 BOM, `;`, decimal comma, `'` before cells starting with `= + - @ TAB CR ＝ ＋ － ＠`
+(plain numbers excepted). Download via `a[download]` only; nothing is sent to any other window.
+The page never claims a file was saved. "Показати як текст" is the fallback where downloads are blocked.
 
 ## What it does NOT do
-No upload, no server, no AI, no storage, no price changes in the source files, no XLSX yet,
-no automatic SKU guessing (look-alikes are only flagged), no currency conversion, no payment.
+No upload, server, AI, storage, payment; no XLSX; no automatic SKU guessing; no currency conversion;
+no changes to the source files.
 
 ## Files
-`index.html` entry · `engine.js` pure logic (ES module) · `app.js` UI · `style.css` ·
-`demo/` synthetic CSV + generated `demo-data.js` · `tests/` · `tools/` build helpers · `manifest.json`.
+`index.html` · `engine.js` (pure logic, ES module) · `app.js` · `style.css` · `manifest.json` ·
+`demo/` (synthetic CSV, generated `demo-data.js`, `EXPECTED.md`) · `tests/` · `tools/`.
 
 ## Checks
 ```
-node --test "mp/price-guard/tests/*.test.mjs"          # unit, no npm deps
-python3 -m http.server 8765 --bind 127.0.0.1 &          # from repo root
-node mp/price-guard/tests/e2e.browser.mjs http://127.0.0.1:8765/mp/price-guard/ /tmp/pg   # needs preinstalled Playwright
-node mp/price-guard/tools/build-demo.mjs                # after editing demo/*.csv
-node mp/price-guard/tools/build-single.mjs out.html     # one-file private preview
+node --test "mp/price-guard/tests/*.test.mjs"                         # unit, no npm deps
+python3 -m http.server 8765 --bind 127.0.0.1 &                         # from repo root
+node mp/price-guard/tools/build-single.mjs /tmp/pg.html                # one-file preview
+node mp/price-guard/tests/e2e.browser.mjs http://127.0.0.1:8765/mp/price-guard/ /tmp/out /tmp/pg.html
+node mp/price-guard/tools/build-demo.mjs                               # after editing demo/*.csv
 ```
-Note: `node --test mp/price-guard/tests` (directory form from the contract) does not work on Node 22; use the glob.

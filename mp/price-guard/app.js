@@ -1,11 +1,28 @@
-// Price Guard UI (YUVI-MP-001). Local only: no network, no storage, no AI.
+// Price Guard UI (YUVI-MP-001). Local only: no network, no storage, no AI, no messages to other windows.
+//
+// State is transactional and fail-closed:
+//  - every new input (file, paste, clearing a paste, demo) bumps that side's generation, drops its table
+//    and invalidates the result BEFORE any async work starts;
+//  - an async file read only applies if its generation is still current (no races);
+//  - any error leaves that side empty, so "Порівняти" and the export stay disabled;
+//  - changing a column or the threshold invalidates the result as well.
 import { parseCSV, guessColumns, compare, toReportCSV, STATUS_UA, LIMITS } from './engine.js';
 import { DEMO_OLD, DEMO_NEW } from './demo/demo-data.js';
 
 const $ = (s, r = document) => r.querySelector(s);
+const SIDES = ['old', 'new'];
 const SIDE_UA = { old: 'Старий прайс', new: 'Новий прайс' };
 const ORDER = ['up', 'down', 'invalid', 'duplicate', 'ambiguous', 'new', 'missing', 'same'];
 const SHOW_MAX = 300;
+
+const state = {
+  gen: { old: 0, new: 0 },
+  tables: { old: null, new: null },
+  maps: { old: null, new: null },
+  result: null,
+  csv: '',
+  filter: 'problems'
+};
 
 // Ukrainian plural: 1 рядок, 2 рядки, 5 рядків.
 function plural(n, one, few, many) {
@@ -14,8 +31,6 @@ function plural(n, one, few, many) {
   if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return `${n} ${few}`;
   return `${n} ${many}`;
 }
-
-const state = { tables: { old: null, new: null }, names: { old: '', new: '' }, result: null, filter: 'problems', csv: '' };
 
 function el(tag, attrs, ...kids) {
   const n = document.createElement(tag);
@@ -32,6 +47,58 @@ function setStatus(side, msg, kind) {
   p.className = 'status' + (kind ? ' ' + kind : '');
 }
 
+// ---------- transactional state ----------
+
+function invalidateResult() {
+  state.result = null;
+  state.csv = '';
+  $('#step-result').hidden = true;
+  $('#list').replaceChildren();
+  $('#chips').replaceChildren();
+  $('#issues').replaceChildren();
+  const t = $('#text');
+  t.value = '';
+  t.hidden = true;
+  $('#savehint').hidden = true;
+  syncButtons();
+}
+
+// Start a new input transaction for one side: drop the old table and result immediately.
+function beginInput(side) {
+  const g = ++state.gen[side];
+  state.tables[side] = null;
+  state.maps[side] = null;
+  invalidateResult();
+  renderCols();
+  return g;
+}
+
+function commit(side, g, text, label) {
+  if (g !== state.gen[side]) return; // a newer input won; drop this one
+  let t;
+  try {
+    t = parseCSV(text);
+  } catch (e) {
+    setStatus(side, `${label}: ${e.message}`, 'err');
+    return;
+  }
+  if (t.fatal) {
+    setStatus(side, `${label}: ${t.fatal}`, 'err');
+    return;
+  }
+  state.tables[side] = t;
+  state.maps[side] = guessColumns(t.headers);
+  const d = t.delimiter === '\t' ? 'TAB' : t.delimiter;
+  const warn = t.warnings.length ? ` · ${plural(t.warnings.length, 'проблемний рядок', 'проблемні рядки', 'проблемних рядків')} буде пропущено й показано у звіті` : '';
+  setStatus(side, `${label}: ${plural(t.rows.length, 'рядок', 'рядки', 'рядків')}, ${plural(t.headers.length, 'колонка', 'колонки', 'колонок')}, роздільник «${d}»${warn}`, t.warnings.length ? 'warn' : 'ok');
+  renderCols();
+}
+
+function fail(side, g, msg) {
+  if (g !== state.gen[side]) return;
+  setStatus(side, msg, 'err');
+}
+
 // Decode bytes: UTF-8 first; if it is clearly not UTF-8, fall back to Windows-1251 (common for UA exports).
 function decode(buf) {
   const u8 = new Uint8Array(buf);
@@ -39,33 +106,36 @@ function decode(buf) {
   catch (_) { return { text: new TextDecoder('windows-1251').decode(u8), enc: 'Windows-1251' }; }
 }
 
-function load(side, text, label) {
-  try {
-    const t = parseCSV(text);
-    if (!t.headers.length || !t.rows.length) throw new Error('У файлі немає рядків з даними');
-    state.tables[side] = t;
-    state.names[side] = label;
-    const d = t.delimiter === '\t' ? 'TAB' : t.delimiter;
-    setStatus(side, `${label}: ${plural(t.rows.length, 'рядок', 'рядки', 'рядків')}, ${plural(t.headers.length, 'колонка', 'колонки', 'колонок')}, роздільник «${d}»` + (t.warnings.length ? ` · попереджень: ${t.warnings.length}` : ''), 'ok');
-  } catch (e) {
-    state.tables[side] = null;
-    setStatus(side, `${label}: ${e.message}`, 'err');
+function onFile(side, file) {
+  const g = beginInput(side);
+  const ta = $(`[data-text="${side}"]`);
+  ta.value = '';
+  if (!file) { setStatus(side, 'Файл не вибрано'); return; }
+  if (/\.(xlsx|xls|xlsm|ods|numbers)$/i.test(file.name)) {
+    fail(side, g, `${file.name}: таблиці Excel поки не підтримуються. Збережіть як CSV (Файл → Зберегти як → CSV UTF-8).`);
+    return;
   }
-  state.result = null;
-  $('#step-result').hidden = true;
-  renderCols();
+  if (file.size > LIMITS.maxBytes) {
+    fail(side, g, `${file.name}: завеликий файл, ${(file.size / 1e6).toFixed(1)} МБ (ліміт ${LIMITS.maxBytes / 1e6} МБ)`);
+    return;
+  }
+  setStatus(side, `${file.name}: читаю…`);
+  file.arrayBuffer().then((buf) => {
+    if (g !== state.gen[side]) return;
+    const { text, enc } = decode(buf);
+    commit(side, g, text, `${file.name}${enc !== 'UTF-8' ? ' (' + enc + ')' : ''}`);
+  }, () => fail(side, g, `${file.name}: не вдалося прочитати файл`));
 }
 
-function readFile(side, file) {
-  if (!file) return;
-  if (file.size > LIMITS.maxBytes) { setStatus(side, `Файл завеликий: ${(file.size / 1e6).toFixed(1)} МБ (ліміт ${LIMITS.maxBytes / 1e6} МБ)`, 'err'); return; }
-  if (/\.xlsx?$/i.test(file.name)) { setStatus(side, 'XLSX поки не підтримується. Збережіть таблицю як CSV (Файл → Зберегти як → CSV UTF-8).', 'err'); return; }
-  setStatus(side, 'Читаю…');
-  file.arrayBuffer().then((buf) => {
-    const { text, enc } = decode(buf);
-    load(side, text, `${file.name}${enc !== 'UTF-8' ? ' (' + enc + ')' : ''}`);
-  }, () => setStatus(side, 'Не вдалося прочитати файл', 'err'));
+function onPaste(side, value) {
+  const g = beginInput(side);
+  $(`[data-input="${side}"]`).value = '';
+  if (!value.trim()) { setStatus(side, 'Файл не вибрано'); return; }
+  if (value.length > LIMITS.maxBytes) { fail(side, g, 'Вставлений текст: завеликий'); return; }
+  commit(side, g, value, 'Вставлений текст');
 }
+
+// ---------- columns ----------
 
 function colSelect(side, kind, label, headers, value, optional) {
   const s = el('select', { 'data-col': `${side}.${kind}` });
@@ -73,6 +143,10 @@ function colSelect(side, kind, label, headers, value, optional) {
   else if (value < 0) s.append(el('option', { value: '-1', text: '— виберіть —' }));
   headers.forEach((h, i) => s.append(el('option', { value: String(i), text: h })));
   s.value = String(value);
+  s.addEventListener('change', () => {
+    state.maps[side][kind] = Number(s.value);
+    invalidateResult();
+  });
   return el('label', { class: 'sel' }, label, s);
 }
 
@@ -84,50 +158,56 @@ function preview(t) {
 }
 
 function renderCols() {
-  const ready = state.tables.old && state.tables.new;
+  const ready = !!(state.tables.old && state.tables.new);
   $('#step-cols').hidden = !ready;
-  if (!ready) return;
+  $('#err').hidden = true;
   const box = $('#cols');
   box.replaceChildren();
-  for (const side of ['old', 'new']) {
-    const t = state.tables[side];
-    const g = guessColumns(t.headers);
-    box.append(el('div', { class: 'slot' },
-      el('h3', { text: SIDE_UA[side] }),
-      colSelect(side, 'sku', 'Артикул (SKU)', t.headers, g.sku),
-      colSelect(side, 'price', 'Ціна, грн', t.headers, g.price),
-      colSelect(side, 'name', 'Назва (необов’язково)', t.headers, g.name, true),
-      preview(t)));
+  if (ready) {
+    for (const side of SIDES) {
+      const t = state.tables[side], m = state.maps[side];
+      box.append(el('div', { class: 'slot' },
+        el('h3', { text: SIDE_UA[side] }),
+        colSelect(side, 'sku', 'Артикул (SKU)', t.headers, m.sku),
+        colSelect(side, 'price', 'Ціна, грн', t.headers, m.price),
+        colSelect(side, 'name', 'Назва (необов’язково)', t.headers, m.name, true),
+        preview(t)));
+    }
   }
-  $('#err').hidden = true;
+  syncButtons();
 }
 
-function readMap() {
-  const m = { old: {}, new: {} };
-  document.querySelectorAll('[data-col]').forEach((s) => {
-    const [side, kind] = s.dataset.col.split('.');
-    m[side][kind] = Number(s.value);
-  });
-  return m;
+function syncButtons() {
+  const ready = !!(state.tables.old && state.tables.new);
+  $('#run').disabled = !ready;
+  const has = !!(state.result && state.csv);
+  $('#save').disabled = !has;
+  $('#astext').disabled = !has;
 }
+
+// ---------- compare and render ----------
 
 function run() {
   const err = $('#err');
   err.hidden = true;
+  invalidateResult();
   try {
-    const alertPct = Math.max(1, Number($('#alert').value) || 30);
-    state.result = compare(state.tables.old, state.tables.new, readMap(), { alertPct });
+    if (!state.tables.old || !state.tables.new) throw new Error('Потрібні обидва прайси без помилок');
+    const alertPct = Number($('#alert').value);
+    if (!(alertPct > 0 && alertPct <= 1000)) throw new Error('Поріг різкої зміни: число від 1 до 1000');
+    state.result = compare(state.tables.old, state.tables.new, { old: { ...state.maps.old }, new: { ...state.maps.new } }, { alertPct });
     state.csv = toReportCSV(state.result);
-    state.filter = 'problems';
-    renderResult();
-    $('#step-result').hidden = false;
-    $('#text').hidden = true;
-    $('#savehint').hidden = true;
-    $('#step-result').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
+    invalidateResult();
     err.textContent = e.message;
     err.hidden = false;
+    return;
   }
+  state.filter = 'problems';
+  renderResult();
+  $('#step-result').hidden = false;
+  syncButtons();
+  $('#step-result').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // Needs attention: anything except plain same/up/down, plus sharp changes (they carry a note).
@@ -139,7 +219,13 @@ function fmt(n) {
 }
 
 function renderResult() {
-  const { rows, summary, issues } = state.result;
+  const { rows, summary, issues, complete } = state.result;
+  const banner = $('#complete');
+  banner.textContent = complete
+    ? `Прочитано всі рядки. Товарів у звіті: ${summary.total}.`
+    : `Неповний результат: ${plural(summary.skippedRows, 'рядок пропущено', 'рядки пропущено', 'рядків пропущено')} через помилки формату. Для цих товарів висновків немає; перелік — нижче і у звіті.`;
+  banner.className = 'banner ' + (complete ? 'ok' : 'warn');
+
   const chips = $('#chips');
   chips.replaceChildren();
   const problems = rows.filter(isProblem).length;
@@ -155,7 +241,7 @@ function renderResult() {
   const ul = $('#issues');
   ul.replaceChildren();
   issues.slice(0, 20).forEach((i) => ul.append(el('li', { text: i.msg })));
-  if (issues.length > 20) ul.append(el('li', { text: `…і ще ${issues.length - 20} попереджень (повний перелік рядків — у звіті)` }));
+  if (issues.length > 20) ul.append(el('li', { text: `…і ще ${issues.length - 20} (повний перелік — у звіті)` }));
 
   const list = $('#list');
   list.replaceChildren();
@@ -175,16 +261,18 @@ function renderResult() {
   more.textContent = `Показано перші ${SHOW_MAX} з ${shown.length}. Усі рядки — у звіті CSV.`;
 }
 
+// ---------- export ----------
+
 function reportName() {
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
   return `price-guard-report-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.csv`;
 }
 
-// save(): a[download] only. Result bytes are never sent to window.parent, opener or any other window
-// (owner order COORD-002). Fallbacks: on-screen result and "Показати як текст".
+// a[download] only. Result bytes are never sent to window.parent, opener or any other window
+// (owner order COORD-002). The page cannot know whether the browser actually saved the file,
+// so it never claims success.
 function save(name, mime, bytes) {
-  let tried = false;
   try {
     const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
     const a = el('a', { href: url, download: name });
@@ -192,24 +280,25 @@ function save(name, mime, bytes) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
-    tried = true;
-  } catch (_) { /* blocked */ }
-  let inFrame = false;
-  try { inFrame = window.self !== window.top; } catch (_) { inFrame = true; }
-  return { tried, inFrame };
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 function onSave() {
-  const bytes = new TextEncoder().encode(state.csv);
-  const r = save(reportName(), 'text/csv;charset=utf-8', bytes);
+  if (!state.result || !state.csv) return;
+  const name = reportName();
+  const asked = save(name, 'text/csv;charset=utf-8', new TextEncoder().encode(state.csv));
   const hint = $('#savehint');
   hint.hidden = false;
-  hint.textContent = r.inFrame
-    ? 'Якщо файл не з’явився (у вбудованому перегляді завантаження можуть бути заблоковані), натисніть «Показати як текст» і скопіюйте звіт.'
-    : 'Звіт збережено у «Завантаження». Відкривайте в Excel або Google Таблицях.';
+  hint.textContent = asked
+    ? `Браузеру передано файл «${name}». Перевірте «Завантаження». Якщо файлу немає (у вбудованому перегляді завантаження блокуються), натисніть «Показати як текст».`
+    : 'Браузер не дозволив завантаження. Натисніть «Показати як текст» і скопіюйте звіт.';
 }
 
 function onText() {
+  if (!state.result || !state.csv) return;
   const t = $('#text');
   t.value = state.csv.replace(/^﻿/, '');
   t.hidden = false;
@@ -218,26 +307,29 @@ function onText() {
 }
 
 function init() {
-  for (const side of ['old', 'new']) {
-    $(`[data-input="${side}"]`).addEventListener('change', (e) => readFile(side, e.target.files[0]));
+  for (const side of SIDES) {
+    $(`[data-input="${side}"]`).addEventListener('change', (e) => onFile(side, e.target.files[0]));
     $(`[data-paste="${side}"]`).addEventListener('click', () => {
       const ta = $(`[data-text="${side}"]`);
       ta.hidden = !ta.hidden;
       if (!ta.hidden) ta.focus();
     });
-    $(`[data-text="${side}"]`).addEventListener('input', (e) => {
-      const v = e.target.value;
-      if (v.trim()) load(side, v, 'Вставлений текст');
-    });
+    $(`[data-text="${side}"]`).addEventListener('input', (e) => onPaste(side, e.target.value));
   }
   $('#demo').addEventListener('click', () => {
-    load('old', DEMO_OLD, 'demo/old.csv');
-    load('new', DEMO_NEW, 'demo/new.csv');
+    for (const side of SIDES) {
+      const g = beginInput(side);
+      $(`[data-input="${side}"]`).value = '';
+      $(`[data-text="${side}"]`).value = '';
+      commit(side, g, side === 'old' ? DEMO_OLD : DEMO_NEW, side === 'old' ? 'demo/old.csv' : 'demo/new.csv');
+    }
     $('#step-cols').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
+  $('#alert').addEventListener('input', invalidateResult);
   $('#run').addEventListener('click', run);
   $('#save').addEventListener('click', onSave);
   $('#astext').addEventListener('click', onText);
+  syncButtons();
 }
 
 init();

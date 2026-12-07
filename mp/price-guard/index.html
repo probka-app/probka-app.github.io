@@ -44,6 +44,7 @@
       </div>
     </div>
     <button type="button" class="ghost" id="demo">Спробувати на демо-прайсах</button>
+    <p class="hint">CSV до 5 МБ і 50 000 рядків. Excel: «Зберегти як → CSV UTF-8».</p>
   </section>
 
   <section class="card" id="step-cols" hidden aria-labelledby="h-cols">
@@ -53,19 +54,20 @@
     <label class="row">Позначати різку зміну від
       <input type="number" id="alert" value="30" min="1" max="1000" step="1" inputmode="numeric"> %
     </label>
-    <button type="button" class="primary" id="run">Порівняти</button>
+    <button type="button" class="primary" id="run" disabled>Порівняти</button>
     <p class="error" id="err" role="alert" hidden></p>
   </section>
 
   <section class="card" id="step-result" hidden aria-labelledby="h-res">
     <h2 id="h-res"><span class="num">3</span> Результат</h2>
+    <p class="banner" id="complete" role="status"></p>
     <div class="chips" id="chips" role="group" aria-label="Фільтр за статусом"></div>
     <ul class="issues" id="issues"></ul>
     <div class="list" id="list" aria-live="polite"></div>
     <p class="hint" id="more" hidden></p>
     <div class="actions">
-      <button type="button" class="primary" id="save">Завантажити звіт CSV</button>
-      <button type="button" class="ghost" id="astext">Показати як текст</button>
+      <button type="button" class="primary" id="save" disabled>Завантажити звіт CSV</button>
+      <button type="button" class="ghost" id="astext" disabled>Показати як текст</button>
     </div>
     <p class="hint" id="savehint" hidden></p>
     <textarea id="text" rows="10" readonly hidden aria-label="Звіт CSV як текст"></textarea>

@@ -62,3 +62,8 @@ label.row input { width: 90px; margin: 0; }
 .foot { color: var(--muted); font-size: 13px; text-align: center; margin-top: 20px; }
 .pair > *, .slot, .list, .item { min-width: 0; }
 select { max-width: 100%; text-overflow: ellipsis; }
+.status.warn { color: var(--warn); }
+.banner { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; font-size: 14px; border: 1px solid var(--line); }
+.banner.ok { color: var(--down); }
+.banner.warn { color: #111; background: var(--warn); border-color: var(--warn); font-weight: 600; }
+button:disabled { opacity: .45; cursor: not-allowed; }

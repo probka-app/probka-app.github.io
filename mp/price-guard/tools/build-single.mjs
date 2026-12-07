@@ -6,9 +6,14 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const rd = (f) => readFileSync(join(root, f), 'utf8');
-const engine = rd('engine.js').replace(/\nexport \{[\s\S]*?\};\s*$/, '\n');
-const demo = rd('demo/demo-data.js').replace(/^export /gm, '');
-const app = rd('app.js').replace(/^import .*$/gm, '');
+// Each module keeps its own scope (an IIFE) so top-level names cannot collide after inlining.
+const engineSrc = rd('engine.js');
+const exp = engineSrc.match(/\nexport \{([\s\S]*?)\};\s*$/);
+if (!exp) throw new Error('engine export list not found');
+const names = exp[1].split(',').map((x) => x.trim()).filter(Boolean).join(', ');
+const engine = `const { ${names} } = (() => {\n${engineSrc.slice(0, exp.index)}\nreturn { ${names} };\n})();`;
+const demo = `const { DEMO_OLD, DEMO_NEW } = (() => {\n${rd('demo/demo-data.js').replace(/^export /gm, '')}\nreturn { DEMO_OLD, DEMO_NEW };\n})();`;
+const app = `{\n${rd('app.js').replace(/^import .*$/gm, '')}\n}`;
 let html = rd('index.html');
 const csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 html = html.replace(/<meta http-equiv="Content-Security-Policy" content="[^"]*">/, `<meta http-equiv="Content-Security-Policy" content="${csp}">`);

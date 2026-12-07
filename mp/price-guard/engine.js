@@ -1,11 +1,13 @@
 /*
  * Price Guard engine (YUVI-MP-001), contract yuvi.mp/v0.
  * Pure logic, no DOM, no network, no dependencies. Compares two CSV price lists by SKU.
- * Never mutates its inputs.
+ * Never mutates its inputs. Fail-closed: anything it cannot read with certainty is excluded
+ * from the comparison and reported, never silently guessed.
  */
 
-var VERSION = '0.1.0';
-var LIMITS = { maxBytes: 20000000, maxRows: 200000, maxCols: 200 };
+var VERSION = '0.2.0';
+// MVP limits (contract yuvi.mp/v0.1): 200k rows peaked ~0.7 GB heap in Node, too risky on iPhone.
+var LIMITS = { maxBytes: 5000000, maxRows: 50000, maxCols: 200, maxPrice: 1e9 };
 
 // ---------- CSV parsing (RFC 4180 + common real-world variants) ----------
 
@@ -52,8 +54,12 @@ function countOutsideQuotes(line, d) {
 }
 
 /**
- * parseCSV(text, {delimiter}) -> {headers, rows, delimiter, warnings}
- * rows: array of {line, cells[]}; line is the 1-based physical line of the record start.
+ * parseCSV(text, {delimiter}) -> {headers, rows, delimiter, warnings, fatal}
+ * rows: [{line, cells[], bad?: 'quote'|'col_count'}]; line = 1-based physical line where the record starts.
+ * fatal: null or a message; when set, the file must not be compared at all (e.g. unclosed quote,
+ * which shifts every following row).
+ * Rows with a wrong number of cells or text after a closing quote are kept but marked `bad`;
+ * compare() excludes them and reports each one.
  */
 function parseCSV(text, opts) {
   opts = opts || {};
@@ -62,50 +68,68 @@ function parseCSV(text, opts) {
   var d = opts.delimiter || detectDelimiter(text);
   var records = [];
   var warnings = [];
-  var field = '', rec = [], inQ = false, line = 1, recLine = 1, quotedField = false;
+  var fatal = null;
+  var field = '', rec = [], inQ = false, line = 1, recLine = 1, quoted = false, afterQuote = false, recBadQuote = false;
+  function endField() { rec.push(field); field = ''; quoted = false; afterQuote = false; }
   for (var i = 0; i < text.length; i++) {
     var ch = text[i];
     if (inQ) {
       if (ch === '"') {
         if (text[i + 1] === '"') { field += '"'; i++; }
-        else inQ = false;
+        else { inQ = false; afterQuote = true; }
       } else {
         if (ch === '\n') line++;
+        else if (ch === '\r' && text[i + 1] !== '\n') line++;
         field += ch;
       }
       continue;
     }
-    if (ch === '"' && field === '' && !quotedField) { inQ = true; quotedField = true; continue; }
-    if (ch === d) { rec.push(field); field = ''; quotedField = false; continue; }
+    if (ch === d) { endField(); continue; }
     if (ch === '\r' || ch === '\n') {
       if (ch === '\r' && text[i + 1] === '\n') i++;
-      rec.push(field); field = ''; quotedField = false;
-      records.push({ line: recLine, cells: rec });
-      rec = []; line++; recLine = line;
+      endField();
+      records.push({ line: recLine, cells: rec, badQuote: recBadQuote });
+      rec = []; recBadQuote = false; line++; recLine = line;
       if (records.length > LIMITS.maxRows + 1) throw new Error('Забагато рядків (ліміт ' + LIMITS.maxRows + ')');
       continue;
     }
+    if (ch === '"' && field === '' && !quoted) { inQ = true; quoted = true; continue; }
+    if (afterQuote) recBadQuote = true; // text after a closing quote: "a"b (a lone " inside a field, e.g. 27", stays literal)
     field += ch;
   }
-  if (inQ) warnings.push({ code: 'unclosed_quote', line: recLine, msg: 'Незакрита лапка, починаючи з рядка ' + recLine });
-  if (field !== '' || rec.length) { rec.push(field); records.push({ line: recLine, cells: rec }); }
-  // drop fully empty lines
+  if (inQ) {
+    fatal = 'Незакрита лапка в рядку ' + recLine + ': решта файлу зсунулась, тому порівняння заблоковано. Виправте лапки й завантажте файл знову.';
+    warnings.push({ code: 'unclosed_quote', line: recLine, msg: fatal });
+  }
+  if (field !== '' || rec.length || quoted) { endField(); records.push({ line: recLine, cells: rec, badQuote: recBadQuote }); }
   records = records.filter(function (r) {
     return r.cells.some(function (c) { return c.trim() !== ''; });
   });
-  if (!records.length) return { headers: [], rows: [], delimiter: d, warnings: warnings.concat([{ code: 'empty', msg: 'Файл порожній' }]) };
+  if (!records.length) {
+    return { headers: [], rows: [], delimiter: d, warnings: warnings, fatal: fatal || 'Файл порожній' };
+  }
   var headers = records[0].cells.map(function (h, idx) {
     h = h.trim();
     return h === '' ? 'Колонка ' + (idx + 1) : h;
   });
   if (headers.length > LIMITS.maxCols) throw new Error('Забагато колонок (ліміт ' + LIMITS.maxCols + ')');
-  var rows = records.slice(1);
-  rows.forEach(function (r) {
-    if (r.cells.length !== headers.length) {
-      warnings.push({ code: 'col_count', line: r.line, msg: 'Рядок ' + r.line + ': ' + r.cells.length + ' колонок замість ' + headers.length });
+  if (headers.length < 2) fatal = fatal || 'Знайдено лише одну колонку. Перевірте роздільник (; , або TAB).';
+  var rows = records.slice(1).map(function (r) {
+    var cells = r.cells;
+    // tolerate trailing empty cells (e.g. "a;b;" exports), nothing else
+    while (cells.length > headers.length && cells[cells.length - 1].trim() === '') cells = cells.slice(0, -1);
+    var row = { line: r.line, cells: cells };
+    if (r.badQuote) {
+      row.bad = 'quote';
+      warnings.push({ code: 'bad_quote', line: r.line, msg: 'Рядок ' + r.line + ': текст після закривальної лапки — рядок не порівнюється' });
+    } else if (cells.length !== headers.length) {
+      row.bad = 'col_count';
+      warnings.push({ code: 'col_count', line: r.line, msg: 'Рядок ' + r.line + ': ' + cells.length + ' колонок замість ' + headers.length + ' — рядок не порівнюється' });
     }
+    return row;
   });
-  return { headers: headers, rows: rows, delimiter: d, warnings: warnings };
+  if (!rows.length) fatal = fatal || 'У файлі є лише заголовок, рядків з даними немає';
+  return { headers: headers, rows: rows, delimiter: d, warnings: warnings, fatal: fatal };
 }
 
 // ---------- Column auto-detection ----------
@@ -137,71 +161,88 @@ function guessColumns(headers) {
   return out;
 }
 
-// ---------- Price parsing ----------
+// ---------- Price parsing (strict grammar) ----------
 
-/**
- * parsePrice(raw) -> {ok, value, kind, msg}
- * kind: ok | empty | zero | negative | not_number | ambiguous_format
- * Value is in hryvnias (number, rounded to kopiyky only for display; kept exact here).
+/*
+ * Accepted (after trimming; UAH only):
+ *   [₴|UAH] [+|-] NUMBER [₴|грн|грн.|UAH]     at most one currency marker, only at an edge
+ *   or a negative written as (NUMBER)
+ * NUMBER is exactly one of:
+ *   digits [ (. or ,) digits ]                           1250   1250,5   1250.50
+ *   1-3 digits ( SEP 3 digits )+ [ (. or ,) digits ]     SEP = one kind of space or apostrophe, consistent
+ *   1-3 digits ( . 3 digits )+ [ , digits ]              1.250.000,50
+ *   1-3 digits ( , 3 digits )+ [ . digits ]              1,250,000.50
+ * Refused with a reason: empty, zero, negative, other currency, more than 2 significant decimals,
+ * above LIMITS.maxPrice, and "1,250" / "1.250" (thousands or decimals? we do not guess).
  */
+var OTHER_CURRENCY = /(\$|€|£|usd|eur|gbp|pln|руб|rub|₽|zł|дол|євро)/i;
+
 function parsePrice(raw) {
   if (raw === null || raw === undefined) return bad('empty', 'Ціна відсутня');
-  var s = String(raw);
-  // normalise unicode minus/dashes and spaces
-  s = s.replace(/[−‒–—]/g, '-')
+  var orig = String(raw);
+  var shown = orig.trim();
+  var s = orig.replace(/[−‒–—]/g, '-')
     .replace(/[    ]/g, ' ')
     .trim();
   if (s === '') return bad('empty', 'Ціна відсутня');
-  // strip currency markers
-  s = s.replace(/(₴|грн\.?|uah|гривень|гривні|гривня)/gi, '').trim();
+  if (OTHER_CURRENCY.test(s)) return bad('currency', 'Інша валюта або позначка: «' + shown + '». Порівнюються лише гривні');
+  var markers = 0;
+  var pre = s.match(/^(₴|uah)\s*/i);
+  if (pre) { markers++; s = s.slice(pre[0].length); }
+  var suf = s.match(/\s*(₴|грн\.?|uah)$/i);
+  if (suf) { markers++; s = s.slice(0, s.length - suf[0].length); }
+  if (markers > 1) return bad('not_number', 'Дві позначки валюти: «' + shown + '»');
   var neg = false;
-  if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1).trim(); }
-  if (s[0] === '-') { neg = true; s = s.slice(1).trim(); }
-  else if (s[0] === '+') { s = s.slice(1).trim(); }
-  // thousands separators: space, apostrophe
-  s = s.replace(/[ '’`]/g, '');
-  if (!/^[0-9.,]+$/.test(s) || !/[0-9]/.test(s)) return bad('not_number', 'Не число: «' + String(raw).trim() + '»');
-  var dots = (s.match(/\./g) || []).length;
-  var commas = (s.match(/,/g) || []).length;
-  var num;
-  if (dots && commas) {
-    var lastDot = s.lastIndexOf('.'), lastComma = s.lastIndexOf(',');
-    var dec = lastDot > lastComma ? '.' : ',';
-    var thou = dec === '.' ? ',' : '.';
-    if ((s.match(new RegExp('\\' + dec, 'g')) || []).length > 1) return bad('not_number', 'Незрозумілий формат: «' + String(raw).trim() + '»');
-    var parts = s.split(dec);
-    if (!validGroups(parts[0], thou)) return bad('not_number', 'Незрозумілий формат: «' + String(raw).trim() + '»');
-    num = Number(parts[0].split(thou).join('') + '.' + parts[1]);
-  } else if (dots + commas === 0) {
-    num = Number(s);
-  } else {
-    var sep = dots ? '.' : ',';
-    var cnt = dots || commas;
-    var bits = s.split(sep);
-    if (cnt > 1) {
-      // 1.234.567 or 1,234,567 → thousands grouping
-      if (!validGroups(s, sep)) return bad('not_number', 'Незрозумілий формат: «' + String(raw).trim() + '»');
-      num = Number(bits.join(''));
-    } else if (bits[1].length === 3 && bits[0].length >= 1 && bits[0].length <= 3 && bits[0] !== '0') {
-      // "1.250" / "1,250" may be 1250 or 1.25 — refuse to guess
-      return bad('ambiguous_format', 'Неоднозначне число «' + String(raw).trim() + '»: ' + bits[0] + bits[1] + ' грн чи ' + bits[0] + ',' + bits[1] + ' грн? Запишіть з копійками, напр. ' + bits[0] + bits[1] + ',00');
-    } else {
-      if (bits[0] === '' && bits[1] === '') return bad('not_number', 'Не число');
-      num = Number((bits[0] || '0') + '.' + bits[1]);
-    }
-  }
-  if (!isFinite(num)) return bad('not_number', 'Не число: «' + String(raw).trim() + '»');
-  if (neg && num !== 0) return { ok: false, value: -num, kind: 'negative', msg: 'Від’ємна ціна: ' + String(raw).trim() };
-  if (num === 0) return { ok: false, value: 0, kind: 'zero', msg: 'Нульова ціна' };
-  return { ok: true, value: num, kind: 'ok', msg: '' };
+  if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
+  else if (s[0] === '-') { neg = true; s = s.slice(1); }
+  else if (s[0] === '+') { s = s.slice(1); }
+  s = s.replace(/^ /, ''); // allow "- 48"
+  var n = parseNumberBody(s);
+  if (n.kind !== 'ok') return bad(n.kind, n.kind === 'ambiguous_format' ? ambiguousMsg(shown, n) : 'Не число: «' + shown + '»');
+  var value = n.value;
+  if (n.decimals.replace(/0+$/, '').length > 2) return bad('precision', 'Більше двох знаків після коми: «' + shown + '». Копійки неоднозначні');
+  if (value > LIMITS.maxPrice) return bad('too_large', 'Завелика ціна: «' + shown + '» (більше 1 000 000 000 грн)');
+  if (value === 0) return { ok: false, value: 0, kind: 'zero', msg: 'Нульова ціна' };
+  if (neg) return { ok: false, value: -value, kind: 'negative', msg: 'Від’ємна ціна: ' + shown };
+  return { ok: true, value: value, kind: 'ok', msg: '' };
 }
 
-function validGroups(intPart, sep) {
-  var g = intPart.split(sep);
-  if (g.length === 1) return /^[0-9]+$/.test(g[0]);
-  if (!/^[0-9]{1,3}$/.test(g[0])) return false;
-  for (var i = 1; i < g.length; i++) if (!/^[0-9]{3}$/.test(g[i])) return false;
-  return true;
+function ambiguousMsg(shown, n) {
+  if (!n.a) return 'Неоднозначне число «' + shown + '»: крапка — це тисячі чи копійки? Запишіть з копійками, напр. 1250,00';
+  return 'Неоднозначне число «' + shown + '»: ' + n.a + n.b + ' грн чи ' + n.a + ',' + n.b.replace(/0$/, '') + ' грн? Запишіть з копійками, напр. ' + n.a + n.b + ',00';
+}
+
+function parseNumberBody(s) {
+  var m;
+  if (s.length > 40) return { kind: 'not_number' };
+  if (/^\d+$/.test(s)) return num(s, '');
+  // plain digits with a single decimal separator
+  if ((m = s.match(/^(\d*)([.,])(\d+)$/))) {
+    var a = m[1], b = m[3];
+    if (a === '') return num('0', b);
+    if (b.length === 3 && a.length <= 3 && a !== '0') return { kind: 'ambiguous_format', a: a, b: b };
+    return num(a, b);
+  }
+  // grouped with spaces or apostrophes (one kind), optional decimal part
+  if ((m = s.match(/^(\d{1,3}(?:([ '’])\d{3})(?:\2\d{3})*)(?:[.,](\d+))?$/))) {
+    return num(m[1].replace(/[ '’]/g, ''), m[3] || '');
+  }
+  // grouped with dots, comma decimals
+  if ((m = s.match(/^(\d{1,3}(?:\.\d{3})+)(?:,(\d+))?$/))) {
+    return num(m[1].replace(/\./g, ''), m[2] || '');
+  }
+  // grouped with commas, dot decimals
+  if ((m = s.match(/^(\d{1,3}(?:,\d{3})+)(?:\.(\d+))?$/))) {
+    return num(m[1].replace(/,/g, ''), m[2] || '');
+  }
+  return { kind: 'not_number' };
+}
+
+function num(intDigits, decDigits) {
+  if (intDigits.replace(/^0+/, '').length > 12) return { kind: 'too_large' };
+  var v = Number(intDigits + (decDigits ? '.' + decDigits : ''));
+  if (!isFinite(v)) return { kind: 'not_number' };
+  return { kind: 'ok', value: v, decimals: decDigits };
 }
 
 function bad(kind, msg) { return { ok: false, value: null, kind: kind, msg: msg }; }
@@ -224,23 +265,39 @@ function looseKey(sku) {
 
 // ---------- Comparison ----------
 
+var SIDE_UA = { old: 'Старий', new: 'Новий' };
+
 /**
  * compare(oldTable, newTable, map, options)
- *  oldTable/newTable: output of parseCSV
  *  map: {old:{sku,price,name}, new:{sku,price,name}} column indexes (name optional = -1)
  *  options: {alertPct: number (default 30)}
- * Returns {rows, summary, issues}
+ * Returns {rows, summary, issues, complete}
+ *  complete=false when any input row was skipped: the result is then explicitly partial.
+ * Throws if a table is fatal or columns are missing (fail-closed).
  */
 function compare(oldTable, newTable, map, options) {
   options = options || {};
   var alertPct = options.alertPct == null ? 30 : Number(options.alertPct);
+  if (!(alertPct > 0)) throw new Error('Поріг різкої зміни має бути більшим за 0');
+  if (!oldTable || !newTable) throw new Error('Потрібні обидва прайси');
+  if (oldTable.fatal) throw new Error('Старий прайс: ' + oldTable.fatal);
+  if (newTable.fatal) throw new Error('Новий прайс: ' + newTable.fatal);
   if (!map || !map.old || !map.new) throw new Error('Не вибрано колонки');
   ['old', 'new'].forEach(function (side) {
-    if (map[side].sku < 0) throw new Error('Не вибрано колонку SKU у файлі «' + (side === 'old' ? 'Старий' : 'Новий') + '»');
-    if (map[side].price < 0) throw new Error('Не вибрано колонку ціни у файлі «' + (side === 'old' ? 'Старий' : 'Новий') + '»');
+    var t = side === 'old' ? oldTable : newTable;
+    ['sku', 'price'].forEach(function (k) {
+      var v = map[side][k];
+      if (!(v >= 0 && v < t.headers.length)) throw new Error('Не вибрано колонку ' + (k === 'sku' ? 'SKU' : 'ціни') + ' у файлі «' + SIDE_UA[side] + '»');
+    });
+    if (map[side].sku === map[side].price) throw new Error('У файлі «' + SIDE_UA[side] + '» SKU і ціна — одна й та сама колонка');
   });
 
   var issues = [];
+  function sideMsg(side) {
+    return function (w) { issues.push(copy(w, { side: side, msg: SIDE_UA[side] + ' файл, ' + w.msg.charAt(0).toLowerCase() + w.msg.slice(1) })); };
+  }
+  oldTable.warnings.forEach(sideMsg('old'));
+  newTable.warnings.forEach(sideMsg('new'));
   var A = index(oldTable, map.old, 'old', issues);
   var B = index(newTable, map.new, 'new', issues);
   var rows = [];
@@ -250,8 +307,9 @@ function compare(oldTable, newTable, map, options) {
   var keys = [];
   A.order.forEach(function (k) { if (!seen[k]) { seen[k] = 1; keys.push(k); } });
   B.order.forEach(function (k) { if (!seen[k]) { seen[k] = 1; keys.push(k); } });
+  // SKUs that exist only in skipped rows still need an explicit "no verdict" row
+  Object.keys(A.skipped).concat(Object.keys(B.skipped)).forEach(function (k) { if (!seen[k]) { seen[k] = 1; keys.push(k); } });
 
-  // loose index for ambiguity detection
   var looseOld = groupLoose(A), looseNew = groupLoose(B);
 
   keys.forEach(function (k) {
@@ -259,11 +317,21 @@ function compare(oldTable, newTable, map, options) {
     var row = {
       sku: k,
       name: pickName(b) || pickName(a),
-      oldRaw: a.length ? a.map(function (e) { return e.raw; }).join(' | ') : '',
-      newRaw: b.length ? b.map(function (e) { return e.raw; }).join(' | ') : '',
+      oldRaw: a.map(function (e) { return e.raw; }).join(' | '),
+      newRaw: b.map(function (e) { return e.raw; }).join(' | '),
       oldPrice: null, newPrice: null, diff: null, pct: null,
       status: '', note: '', oldLines: a.map(lineOf), newLines: b.map(lineOf)
     };
+    // A row of this SKU was skipped on either side → no verdict about price, presence or absence.
+    if (A.skipped[k] || B.skipped[k]) {
+      var parts = [];
+      if (A.skipped[k]) { parts.push('у старому рядок ' + A.skipped[k].join(', ')); row.oldLines = row.oldLines.concat(A.skipped[k]); }
+      if (B.skipped[k]) { parts.push('у новому рядок ' + B.skipped[k].join(', ')); row.newLines = row.newLines.concat(B.skipped[k]); }
+      row.status = 'invalid';
+      row.note = 'Рядок пошкоджено (' + parts.join('; ') + ') — товар не порівнюється, висновків немає';
+      rows.push(row);
+      return;
+    }
     if (a.length > 1 || b.length > 1) {
       var dupNote = [];
       if (a.length > 1) dupNote.push('у старому ' + a.length + ' рази (рядки ' + row.oldLines.join(', ') + ')');
@@ -275,15 +343,16 @@ function compare(oldTable, newTable, map, options) {
     }
     var ea = a[0], eb = b[0];
     if (ea && !eb) {
-      var cand = candidates(k, looseNew, B).filter(function (c) { return !A.map[c]; });
+      var cand = candidates(k, looseNew).filter(function (c) { return !A.map[c]; });
       if (cand.length) {
         row.status = 'ambiguous';
         row.sku = k + ' ↔ ' + cand.join(', ');
         row.note = 'Точного збігу SKU немає: у старому «' + k + '», у новому схожі «' + cand.join('», «') + '» (різниця в регістрі, пробілах, дефісах, нулях або схожих літерах). Автоматично не зіставлено — перевірте вручну.';
         if (cand.length === 1 && B.map[cand[0]].length === 1) {
-          row.newRaw = B.map[cand[0]][0].raw;
-          row.newLines = [B.map[cand[0]][0].line];
-          if (B.map[cand[0]][0].price.ok) row.newPrice = B.map[cand[0]][0].price.value;
+          var e1 = B.map[cand[0]][0];
+          row.newRaw = e1.raw;
+          row.newLines = [e1.line];
+          if (e1.price.ok) row.newPrice = e1.price.value;
         }
         cand.forEach(function (c) { consumed[c] = 1; });
       } else { row.status = 'missing'; row.note = 'Товар зник із нового прайсу'; }
@@ -293,18 +362,20 @@ function compare(oldTable, newTable, map, options) {
     }
     if (!ea && eb) {
       if (consumed[k]) return;
-      var candO = candidates(k, looseOld, A).filter(function (c) { return !B.map[c]; });
+      var candO = candidates(k, looseOld).filter(function (c) { return !B.map[c]; });
       if (candO.length) {
         row.status = 'ambiguous';
         row.sku = candO.join(', ') + ' ↔ ' + k;
         row.note = 'Точного збігу SKU немає: у новому «' + k + '», у старому схожі «' + candO.join('», «') + '». Автоматично не зіставлено — перевірте вручну.';
-      } else { row.status = 'new'; row.note = 'Новий товар'; }
+      } else if (eb.price.ok) {
+        row.status = 'new'; row.note = 'Новий товар';
+      } else {
+        row.status = 'invalid'; row.note = 'Новий товар з помилкою ціни: ' + eb.price.msg;
+      }
       if (eb.price.ok) row.newPrice = eb.price.value;
-      else if (!candO.length) { row.status = 'invalid'; row.note = 'Новий товар з помилкою ціни: ' + eb.price.msg; }
       rows.push(row);
       return;
     }
-    // both exist exactly once
     if (!ea.price.ok || !eb.price.ok) {
       var msgs = [];
       if (!ea.price.ok) msgs.push('старий: ' + ea.price.msg);
@@ -320,14 +391,30 @@ function compare(oldTable, newTable, map, options) {
     row.newPrice = eb.price.value;
     var oldK = Math.round(ea.price.value * 100), newK = Math.round(eb.price.value * 100);
     row.diff = (newK - oldK) / 100;
-    row.pct = oldK === 0 ? null : Math.round(((newK - oldK) / oldK) * 10000) / 100;
-    if (newK === oldK) { row.status = 'same'; row.note = ''; }
+    row.pct = Math.round(((newK - oldK) / oldK) * 10000) / 100;
+    if (newK === oldK) { row.status = 'same'; }
     else {
       row.status = newK > oldK ? 'up' : 'down';
       if (Math.abs(row.pct) >= alertPct) row.note = 'Різка зміна ≥ ' + alertPct + '% — перевірте, чи це не помилка';
     }
     rows.push(row);
   });
+
+  [['old', A], ['new', B]].forEach(function (p) {
+    var all = 0, badN = 0;
+    p[1].order.forEach(function (k) { p[1].map[k].forEach(function (e) { all++; if (!e.price.ok) badN++; }); });
+    if (all >= 4 && badN / all > 0.5) {
+      issues.push({ code: 'price_col_suspect', side: p[0], msg: SIDE_UA[p[0]] + ' файл: ' + badN + ' з ' + all + ' цін не розпізнано — можливо, вибрано не ту колонку ціни' });
+    }
+  });
+
+  var skippedN = issues.filter(function (i) { return i.skipped; }).length;
+  if (skippedN) {
+    // presence/absence is uncertain while some rows are unreadable: say so on every such verdict
+    rows.forEach(function (r) {
+      if (r.status === 'new' || r.status === 'missing') r.note += '. Увага: частину рядків пропущено — перевірте, чи цього товару немає серед них';
+    });
+  }
 
   var summary = { total: rows.length, same: 0, up: 0, down: 0, new: 0, missing: 0, duplicate: 0, ambiguous: 0, invalid: 0, alerts: 0 };
   rows.forEach(function (r) {
@@ -336,28 +423,29 @@ function compare(oldTable, newTable, map, options) {
   });
   summary.oldRows = oldTable.rows.length;
   summary.newRows = newTable.rows.length;
-  summary.emptySku = issues.filter(function (i) { return i.code === 'empty_sku'; }).length;
-  [['old', A], ['new', B]].forEach(function (p) {
-    var all = 0, badN = 0;
-    p[1].order.forEach(function (k) { p[1].map[k].forEach(function (e) { all++; if (!e.price.ok) badN++; }); });
-    if (all >= 4 && badN / all > 0.5) {
-      issues.push({ code: 'price_col_suspect', side: p[0], msg: (p[0] === 'old' ? 'Старий' : 'Новий') + ' файл: ' + badN + ' з ' + all + ' цін не розпізнано — можливо, вибрано не ту колонку ціни' });
-    }
-  });
-  return { rows: rows, summary: summary, issues: issues.concat(oldTable.warnings.map(tag('old')), newTable.warnings.map(tag('new'))) };
+  summary.skippedRows = skippedN;
+  summary.warnings = issues.length;
+  return { rows: rows, summary: summary, issues: issues, complete: summary.skippedRows === 0 };
 }
 
-function tag(side) { return function (w) { var o = {}; for (var k in w) o[k] = w[k]; o.side = side; return o; }; }
+function copy(o, extra) { var r = {}, k; for (k in o) r[k] = o[k]; for (k in extra) r[k] = extra[k]; return r; }
 function lineOf(e) { return e.line; }
 function pickName(list) { for (var i = 0; i < list.length; i++) if (list[i].name) return list[i].name; return ''; }
 
 function index(table, cols, side, issues) {
-  var map = Object.create(null), order = [];
+  var map = Object.create(null), order = [], skipped = Object.create(null);
   table.rows.forEach(function (r) {
-    var skuRaw = r.cells[cols.sku];
-    var k = exactKey(skuRaw);
+    var k = exactKey(r.cells[cols.sku]);
+    if (r.bad) {
+      // the parser already reported the reason; mark that issue as a skipped row and keep the SKU if readable
+      issues.forEach(function (i) {
+        if (i.side === side && i.line === r.line && (i.code === 'col_count' || i.code === 'bad_quote')) { i.skipped = true; i.sku = k; }
+      });
+      if (k !== '') (skipped[k] = skipped[k] || []).push(r.line);
+      return;
+    }
     if (k === '') {
-      issues.push({ code: 'empty_sku', side: side, line: r.line, msg: (side === 'old' ? 'Старий' : 'Новий') + ', рядок ' + r.line + ': порожній SKU — рядок пропущено' });
+      issues.push({ code: 'empty_sku', side: side, line: r.line, skipped: true, sku: '', msg: SIDE_UA[side] + ' файл, рядок ' + r.line + ': порожній SKU — рядок не порівнюється' });
       return;
     }
     var raw = r.cells[cols.price];
@@ -365,7 +453,7 @@ function index(table, cols, side, issues) {
     if (!map[k]) { map[k] = []; order.push(k); }
     map[k].push(e);
   });
-  return { map: map, order: order };
+  return { map: map, order: order, skipped: skipped };
 }
 
 function groupLoose(ix) {
@@ -374,24 +462,26 @@ function groupLoose(ix) {
   return g;
 }
 
-function candidates(k, looseOther, otherIx) {
+function candidates(k, looseOther) {
   var l = looseKey(k);
-  var list = (looseOther[l] || []).filter(function (x) { return x !== k; });
-  return list;
+  return (looseOther[l] || []).filter(function (x) { return x !== k; });
 }
 
 // ---------- Report ----------
 
 var STATUS_UA = {
   same: 'Без змін', up: 'Подорожчало', down: 'Подешевшало', new: 'Новий', missing: 'Відсутній',
-  duplicate: 'Дублікат', ambiguous: 'Неоднозначно', invalid: 'Помилка ціни'
+  duplicate: 'Дублікат', ambiguous: 'Неоднозначно', invalid: 'Помилка даних',
+  skipped: 'Пропущений рядок', warning: 'Попередження'
 };
 
 // Neutralise spreadsheet formula injection (OWASP CSV Injection guidance):
-// any text cell starting with = + - @ TAB CR (also after leading spaces) gets a leading apostrophe.
+// any text cell starting with = + - @ TAB CR or their fullwidth forms ＝ ＋ － ＠ (also after leading
+// whitespace) gets a leading apostrophe.
 function safeText(v) {
   var s = v == null ? '' : String(v);
-  if (/^[\s]*[=+\-@\t\r]/.test(s) || /^[\t\r]/.test(s)) s = "'" + s;
+  if (/^-?\d+([.,]\d+)?$/.test(s)) return s; // plain number: allowed exception (contract v0.1 §4.4)
+  if (/^\s*[=+\-@\t\r\uFF1D\uFF0B\uFF0D\uFF20]/.test(s)) s = "'" + s;
   return s;
 }
 
@@ -408,8 +498,9 @@ function fmtNum(n, decComma) {
 
 /**
  * toReportCSV(result, {delimiter: ';', decimalComma: true, bom: true, statuses: [...]})
- * Default is Excel-friendly for Ukrainian locale. Numbers we compute are written as plain numbers;
- * every user-provided text cell goes through safeText().
+ * Default is Excel-friendly for Ukrainian locale. Every user-provided text cell goes through safeText().
+ * Every skipped row and every warning is exported too (statuses 'skipped' and 'warning'),
+ * and the first data row states whether the comparison is complete.
  */
 function toReportCSV(result, opts) {
   opts = opts || {};
@@ -418,19 +509,32 @@ function toReportCSV(result, opts) {
   var only = opts.statuses ? toSet(opts.statuses) : null;
   var head = ['Статус', 'SKU', 'Назва', 'Стара ціна, грн', 'Нова ціна, грн', 'Зміна, грн', 'Зміна, %', 'Старе значення (як у файлі)', 'Нове значення (як у файлі)', 'Рядки старого', 'Рядки нового', 'Примітка'];
   var out = [head.map(function (h) { return quote(h, d); }).join(d)];
+  function push(cells) { out.push(cells.map(function (c) { return quote(String(c), d); }).join(d)); }
+  var s = result.summary;
+  if (!only) {
+    push([STATUS_UA.warning, '', '', '', '', '', '', '', '', '', '',
+      result.complete
+        ? 'Повнота: усі рядки прочитано. Товарів у звіті: ' + s.total + '.'
+        : 'НЕПОВНИЙ РЕЗУЛЬТАТ: пропущено рядків — ' + s.skippedRows + '. Перелік і причини — у рядках «' + STATUS_UA.skipped + '». Товарів у звіті: ' + s.total + '.']);
+  }
   result.rows.forEach(function (r) {
     if (only && !only[r.status]) return;
-    var cells = [
+    push([
       STATUS_UA[r.status] || r.status,
       safeText(r.sku), safeText(r.name),
       fmtNum(r.oldPrice, dc), fmtNum(r.newPrice, dc), fmtNum(r.diff, dc), fmtNum(r.pct, dc),
       safeText(r.oldRaw), safeText(r.newRaw),
       r.oldLines.join(' '), r.newLines.join(' '),
       safeText(r.note)
-    ];
-    out.push(cells.map(function (c) { return quote(String(c), d); }).join(d));
+    ]);
   });
-  return (opts.bom === false ? '' : '\ufeff') + out.join('\r\n') + '\r\n';
+  result.issues.forEach(function (i) {
+    var st = i.skipped ? 'skipped' : 'warning';
+    if (only && !only[st]) return;
+    push([STATUS_UA[st], safeText(i.sku || ''), '', '', '', '', '', '', '',
+      i.side === 'old' && i.line ? i.line : '', i.side === 'new' && i.line ? i.line : '', safeText(i.msg)]);
+  });
+  return (opts.bom === false ? '' : '﻿') + out.join('\r\n') + '\r\n';
 }
 
 function toSet(a) { var o = {}; a.forEach(function (x) { o[x] = 1; }); return o; }

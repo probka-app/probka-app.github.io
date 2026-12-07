@@ -1,98 +1,199 @@
-// Browser check (not part of `node --test`): node mp/price-guard/tests/e2e.browser.mjs <baseUrl> <outDir>
+// Browser check (not part of `node --test`):
+//   node mp/price-guard/tests/e2e.browser.mjs <baseUrl> <outDir> [singleFilePreview.html]
 // Needs the preinstalled Playwright + Chromium. Emulates iPhone 13 in Chromium (NOT real Safari).
 import { createRequire } from 'node:module';
 import { writeFileSync, readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 // Resolve the globally preinstalled Playwright via require() (honours NODE_PATH); no npm dependency in the repo.
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 const base = process.argv[2] || 'http://127.0.0.1:8765/mp/price-guard/';
 const out = process.argv[3] || '/tmp/pg-e2e';
-const here = dirname(fileURLToPath(import.meta.url));
+const single = process.argv[4] || '';
 const log = [];
 const say = (m) => { log.push(m); console.log(m); };
+const cp1251 = (s) => Buffer.from([...s].map((ch) => { const c = ch.codePointAt(0); if (c < 128) return c; if (c >= 0x410 && c <= 0x44f) return c - 0x410 + 0xc0; if (c === 0x456) return 0xb3; if (c === 0x406) return 0xb2; return 0x3f; }));
+
+// Spy on every cross-window / network API before any page script runs.
+const SPY = () => {
+  window.__xw = [];
+  const rec = (k) => (...a) => { window.__xw.push(k); };
+  const pm = window.postMessage.bind(window);
+  window.postMessage = (...a) => { window.__xw.push('postMessage'); return pm(...a); };
+  window.BroadcastChannel = function () { window.__xw.push('BroadcastChannel'); };
+  navigator.sendBeacon = rec('sendBeacon');
+  const f = window.fetch; window.fetch = (...a) => { window.__xw.push('fetch'); return f(...a); };
+};
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ ...devices['iPhone 13'], acceptDownloads: true });
+await ctx.addInitScript(SPY);
 const page = await ctx.newPage();
 const consoleErrors = [];
 const foreign = [];
 page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
 page.on('pageerror', (e) => consoleErrors.push(String(e)));
-page.on('request', (r) => { if (!r.url().startsWith(new URL(base).origin)) foreign.push(r.url()); });
+ctx.on('request', (r) => { if (!r.url().startsWith(new URL(base).origin)) foreign.push(r.url()); });
+const visible = (sel) => page.$eval(sel, (n) => !n.hidden && !n.closest('[hidden]'));
+const disabled = (sel) => page.$eval(sel, (n) => n.disabled);
+const settled = (side) => page.waitForFunction((sd) => !/читаю/.test(document.querySelector(`[data-status="${sd}"]`).textContent), side);
 
 await page.goto(base);
+assert.equal(await disabled('#run'), true);
 await page.screenshot({ path: join(out, '01_start_iphone13.png'), fullPage: true });
+
+// --- demo and expected result ---
 await page.click('#demo');
 await page.waitForSelector('#step-cols:not([hidden])');
 assert.equal(await page.inputValue('[data-col="old.sku"]'), '0');
 assert.equal(await page.inputValue('[data-col="old.price"]'), '2');
 assert.equal(await page.inputValue('[data-col="new.price"]'), '2');
-say('PASS columns auto-detected (old: Артикул/Ціна, грн; new: sku/price)');
+assert.match(await page.textContent('[data-status="new"]'), /1 проблемний рядок буде пропущено/);
+say('PASS demo loaded, columns auto-detected, problem rows announced before comparing');
 await page.screenshot({ path: join(out, '02_columns_iphone13.png'), fullPage: true });
 await page.click('#run');
 await page.waitForSelector('#step-result:not([hidden])');
 const chips = await page.$$eval('.chip', (b) => b.map((x) => x.textContent));
 say('chips: ' + chips.join(' | '));
-assert.ok(chips.includes('Потребують уваги11'));
-assert.ok(chips.includes('Усі16'));
-const problemCards = await page.$$eval('.item', (n) => n.length);
-assert.equal(problemCards, 11);
-say('PASS result: 16 rows, 11 need attention');
+assert.ok(chips.includes('Потребують уваги13'));
+assert.ok(chips.includes('Усі18'));
+assert.equal(await page.$$eval('.item', (n) => n.length), 13);
+assert.match(await page.textContent('#complete'), /Неповний результат: 2 рядки пропущено/);
+say('PASS demo result = demo/EXPECTED.md: 18 items, 13 need attention, partial-result banner');
 await page.screenshot({ path: join(out, '03_result_problems_iphone13.png'), fullPage: true });
 await page.click('[data-filter="all"]');
-assert.equal(await page.$$eval('.item', (n) => n.length), 16);
-// injection text is shown as text, not executed/rendered as HTML
+assert.equal(await page.$$eval('.item', (n) => n.length), 18);
 const html = await page.innerHTML('#list');
 assert.ok(html.includes('=HYPERLINK(') && !html.includes('<a href="http://example.invalid'));
 say('PASS injection strings shown as plain text');
 
+// --- download on a normal page (evidence = the browser download event and the bytes) ---
 const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
 const name = dl.suggestedFilename();
 assert.match(name, /^price-guard-report-\d{8}\.csv$/);
-const p = await dl.path();
-const bytes = readFileSync(p);
-assert.equal(bytes[0], 0xef); assert.equal(bytes[1], 0xbb); assert.equal(bytes[2], 0xbf);
+const bytes = readFileSync(await dl.path());
+assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf]);
 writeFileSync(join(out, 'demo_report.csv'), bytes);
-say(`PASS download ${name} (${bytes.length} bytes, UTF-8 BOM)`);
+const hint = await page.textContent('#savehint');
+assert.ok(!/збережено/i.test(hint), 'never claims the file was saved');
+say(`PASS normal page download: ${name}, ${bytes.length} bytes, UTF-8 BOM; hint does not claim success`);
 await page.click('#astext');
-const txt = await page.inputValue('#text');
-assert.ok(txt.startsWith('Статус;SKU;Назва'));
+assert.ok((await page.inputValue('#text')).startsWith('Статус;SKU;Назва'));
 say('PASS "Показати як текст"');
 await page.screenshot({ path: join(out, '04_report_text_iphone13.png'), fullPage: true });
 
-// Real file upload path: Windows-1251 file and an XLSX refusal
-const enc = (s) => Buffer.from([...s].map((ch) => { const c = ch.codePointAt(0); if (c < 128) return c; if (c >= 0x410 && c <= 0x44f) return c - 0x410 + 0xc0; if (c === 0x456) return 0xb3; if (c === 0x406) return 0xb2; return 0x3f; }));
+// --- invalidation: column change, threshold change ---
+await page.selectOption('[data-col="new.name"]', '-1');
+assert.equal(await visible('#step-result'), false);
+assert.equal(await disabled('#save'), true);
+assert.equal(await disabled('#astext'), true);
+await page.click('#run');
+assert.equal(await visible('#step-result'), true);
+await page.fill('#alert', '50');
+assert.equal(await visible('#step-result'), false);
+assert.equal(await disabled('#save'), true);
+await page.fill('#alert', '0');
+await page.click('#run');
+assert.equal(await visible('#step-result'), false);
+assert.equal(await visible('#err'), true);
+say('PASS column change and threshold change invalidate the report; bad threshold blocks comparing');
+
+// --- fail-closed: rejected input drops the previous table and result ---
+await page.fill('#alert', '30');
+await page.click('#run');
+assert.equal(await visible('#step-result'), true);
+await page.setInputFiles('[data-input="old"]', { name: 'prices.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK') });
+assert.match(await page.textContent('[data-status="old"]'), /Excel поки не підтримуються/);
+assert.equal(await visible('#step-result'), false);
+assert.equal(await visible('#step-cols'), false);
+assert.equal(await disabled('#run'), true);
+assert.equal(await disabled('#save'), true);
+say('PASS XLSX after a good result: old table dropped, result hidden, compare/export disabled');
+await page.click('#demo');
+await page.setInputFiles('[data-input="new"]', { name: 'big.csv', mimeType: 'text/csv', buffer: Buffer.alloc(5000001, 0x41) });
+assert.match(await page.textContent('[data-status="new"]'), /завеликий файл/);
+assert.equal(await disabled('#run'), true);
+say('PASS file over 5 MB rejected before reading; compare disabled');
+await page.click('#demo');
+await page.setInputFiles('[data-input="new"]', { name: 'broken.csv', mimeType: 'text/csv', buffer: Buffer.from('sku;price\nA;"10\nB;20\n') });
+await settled('new');
+assert.match(await page.textContent('[data-status="new"]'), /Незакрита лапка/);
+assert.equal(await disabled('#run'), true);
+say('PASS unclosed quote blocks the file');
+// paste then clear
+await page.click('#demo');
+await page.click('[data-paste="old"]');
+await page.fill('[data-text="old"]', 'sku;price\nA;1\n');
+assert.equal(await disabled('#run'), false);
+await page.fill('[data-text="old"]', '');
+assert.equal(await disabled('#run'), true);
+assert.equal(await visible('#step-cols'), false);
+say('PASS clearing pasted text drops that table');
+
+// --- race: a slow file read must not overwrite a newer paste ---
+await page.click('#demo');
+await page.evaluate(() => {
+  const orig = Blob.prototype.arrayBuffer;
+  Blob.prototype.arrayBuffer = function () { return new Promise((r) => setTimeout(() => r(orig.call(this)), 600)); };
+});
+await page.setInputFiles('[data-input="old"]', { name: 'slow.csv', mimeType: 'text/csv', buffer: Buffer.from('sku;price\nSLOW;1\n') });
+await page.fill('[data-text="old"]', 'sku;price\nFAST;1\n');
+await page.waitForTimeout(900);
+assert.match(await page.textContent('[data-status="old"]'), /Вставлений текст/);
+assert.equal(await page.$eval('#cols .preview td', (n) => n.textContent), 'FAST');
+say('PASS stale async file read is discarded (newer paste wins)');
 await page.reload();
-await page.setInputFiles('[data-input="old"]', { name: 'old-1251.csv', mimeType: 'text/csv', buffer: enc('Артикул;Ціна\nA-1;10,00\nB-2;20,00\n') });
+
+// --- real upload path: Windows-1251 ---
+await page.setInputFiles('[data-input="old"]', { name: 'old-1251.csv', mimeType: 'text/csv', buffer: cp1251('Артикул;Ціна\nA-1;10,00\nB-2;20,00\n') });
 await page.setInputFiles('[data-input="new"]', { name: 'new.csv', mimeType: 'text/csv', buffer: Buffer.from('Артикул;Ціна\nA-1;12,00\nB-2;20,00\n') });
+await settled('old'); await settled('new');
 await page.waitForSelector('#step-cols:not([hidden])');
-const st = await page.textContent('[data-status="old"]');
-assert.match(st, /Windows-1251/);
+assert.match(await page.textContent('[data-status="old"]'), /Windows-1251/);
 await page.click('#run');
 await page.click('[data-filter="all"]');
 assert.equal(await page.$$eval('.item', (n) => n.length), 2);
-say('PASS upload: Windows-1251 detected and compared');
-await page.setInputFiles('[data-input="old"]', { name: 'prices.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK') });
-assert.match(await page.textContent('[data-status="old"]'), /XLSX поки не підтримується/);
-say('PASS XLSX refused with instruction');
+assert.match(await page.textContent('#complete'), /Прочитано всі рядки/);
+say('PASS upload: Windows-1251 detected and compared, complete-result banner');
 
-// Desktop layout screenshot
+const xw = await page.evaluate(() => window.__xw);
+assert.deepEqual(xw, [], 'no postMessage/BroadcastChannel/sendBeacon/fetch calls');
+say('PASS no cross-window or network API calls (spy)');
+
+// --- layouts ---
 const d = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 await d.goto(base); await d.click('#demo'); await d.click('#run');
 await d.screenshot({ path: join(out, '05_result_desktop_1280.png'), fullPage: true });
-// Narrow phone
 const s = await browser.newPage({ viewport: { width: 320, height: 568 } });
 await s.goto(base); await s.click('#demo'); await s.click('#run');
-const overflow = await s.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-assert.equal(overflow, false, 'no horizontal page overflow at 320 px');
+assert.equal(await s.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, 'no horizontal overflow at 320 px');
 await s.screenshot({ path: join(out, '06_result_320.png'), fullPage: true });
 say('PASS no horizontal overflow at 320 px');
 
+// --- sandboxed iframe (like a Claude artifact): works, download blocked, nothing posted to the host ---
+if (single) {
+  const host = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await host.setContent('<!doctype html><body style="margin:0"><iframe id="f" sandbox="allow-scripts" style="width:390px;height:844px;border:0"></iframe></body>');
+  await host.evaluate(() => { window.__got = []; window.addEventListener('message', (e) => window.__got.push(e.data)); });
+  await host.$eval('#f', (f, h) => { f.srcdoc = h; }, readFileSync(single, 'utf8'));
+  const fr = await (await host.waitForSelector('#f')).contentFrame();
+  await fr.waitForSelector('#demo');
+  await fr.click('#demo'); await fr.click('#run');
+  let gotDownload = false;
+  host.on('download', () => { gotDownload = true; });
+  await fr.click('#save');
+  await host.waitForTimeout(1500);
+  assert.ok(!/збережено/i.test(await fr.textContent('#savehint')));
+  await fr.click('#astext');
+  assert.ok((await fr.inputValue('#text')).startsWith('Статус;SKU;Назва'));
+  assert.deepEqual(await host.evaluate(() => window.__got), [], 'host received no messages');
+  say(`PASS sandboxed iframe: comparison works, download event=${gotDownload}, text view works, host received 0 messages`);
+  await host.screenshot({ path: join(out, '07_sandbox_iframe.png') });
+}
+
 assert.deepEqual(foreign, [], 'no requests outside own origin');
-say('PASS no foreign network requests');
+say('PASS no requests outside own origin');
 assert.deepEqual(consoleErrors, [], 'no console errors / CSP violations');
 say('PASS no console errors or CSP violations');
 await browser.close();

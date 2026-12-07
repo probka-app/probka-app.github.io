@@ -1,30 +1,50 @@
 {
-  "schema": "yuvi.mp/v0",
+  "schema": "yuvi.mp/v0.1",
   "id": "MP-001",
   "slug": "price-guard",
   "name_uk": "Price Guard — порівняння прайсів",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "status": "draft",
   "entry": "index.html",
-  "inputs": [{ "kind": "csv", "count": 2, "max_bytes": 20000000 }],
-  "outputs": [{ "kind": "csv", "filename": "price-guard-report-YYYYMMDD.csv" }],
+  "inputs": [
+    {
+      "kind": "csv",
+      "count": 2,
+      "max_bytes": 5000000,
+      "max_rows": 50000
+    }
+  ],
+  "outputs": [
+    {
+      "kind": "csv",
+      "filename": "price-guard-report-YYYYMMDD.csv"
+    }
+  ],
   "processing": "local",
   "network": "none",
   "ai": "none",
   "storage": "none",
   "data": "synthetic-only",
-  "pricing": { "hypothesis_uah": null, "confirmed": false },
+  "pricing": {
+    "hypothesis_uah": null,
+    "confirmed": false
+  },
   "payment": "none",
-  "tests": { "cmd": "node --test \"mp/price-guard/tests/*.test.mjs\"", "commit": null, "result": null },
+  "tests": {
+    "cmd": "node --test \"mp/price-guard/tests/*.test.mjs\"",
+    "commit": null,
+    "result": null
+  },
   "limits": [
-    "CSV only; XLSX is refused with a 'save as CSV' instruction (not in first MVP)",
+    "CSV only; XLSX/XLS/ODS/Numbers are refused with a 'save as CSV' instruction",
+    "Up to 5 MB and 50 000 data rows per file (iPhone memory); checked before parsing (bytes) and during parsing (rows)",
     "Exact SKU match after trimming spaces; case/dash/zero/look-alike differences are flagged as ambiguous, never auto-matched",
     "Duplicate SKUs are reported, not compared",
-    "Prices like 1,250 or 1.250 (three digits after one separator) are refused as ambiguous",
-    "Single currency assumed (UAH); a currency column is not interpreted",
-    "Up to 20 MB and 200 000 rows per file; measured 2 x 50 000 rows in Node only",
+    "Strict price grammar: thousands groups of 3 digits, one currency marker at an edge (₴, грн, UAH); other currencies refused",
+    "Prices like 1,250 or 1.250 are refused as ambiguous; more than 2 significant decimals refused; above 1 000 000 000 UAH refused",
+    "Unclosed quote blocks the whole file; rows with wrong column count or text after a closing quote are skipped and listed in the report; their SKUs get no verdict",
     "Encodings: UTF-8, fallback Windows-1251",
-    "Tested in Chromium with iPhone 13 emulation, not on real Safari/iPhone",
-    "Inside sandboxed iframes the CSV download may be blocked; 'Показати як текст' is the fallback"
+    "Browser checks are Chromium with iPhone 13 emulation, not real Safari; real iPhone acceptance is manual",
+    "In sandboxed previews (Claude artifact) file download is blocked; 'Показати як текст' is the fallback"
   ]
 }
