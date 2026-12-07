@@ -1,13 +1,17 @@
 // YUVI-MP-002 Product Photo — engine: pure logic, no DOM (contract yuvi.mp/v0.1). Runs in the browser and in `node --test`.
 // Self-contained on purpose: imports nothing outside mp/product-photo/.
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
+// Engineering limits (agreed with the coordinator, contract yuvi.mp/v0.1). NOT measured on an iPhone.
 export const LIMITS = {
-  maxCanvasPixels: 16777216,   // 4096×4096: iOS Safari's per-canvas cap; we never create a larger canvas
-  maxFiles: 50,                // per batch (yuvi.mp/v0.1 §4.5, iPhone memory); the user can run several batches
-  maxSourcePixels: 24500000,   // "24 MP class" per photo: lets the 24 MP iPhone default (5712×4284 = 24.47 MP) through; 48 MP is refused before decoding
+  maxCanvasPixels: 16777216,   // 4096×4096 per output: iOS Safari's canvas cap. Bigger sizes are refused, never silently shrunk
+  maxFiles: 50,                // photos per batch
+  maxFileBytes: 40 * 1048576,  // per input file
+  maxBatchBytes: 500 * 1048576,// input per batch
+  maxSourcePixels: 24500000,   // per photo ("24 MP class": 5712×4284 = 24.47 MP passes, 48 MP is refused). Checked from the header for
+                               // JPEG/PNG/WEBP/GIF before decoding; for HEIC and unknown formats only after decoding
   maxSizes: 4,                 // output sizes per batch
-  maxOutputBytes: 300 * 1048576, // results kept in memory for the ZIP; processing stops cleanly beyond this
+  maxOutputBytes: 300 * 1048576, // results kept in memory for the ZIP; checked before each result is added
   maxZipBytes: 0xffffffff - 1, // no ZIP64: total must stay below 4 GiB
   maxZipEntries: 65535,
 };
@@ -28,21 +32,15 @@ export function fitRect(sw, sh, bw, bh, { mode = "contain", allowUpscale = false
   return { dx, dy, dw, dh, scale: s, upscaled, cropped, small: s === 1 && (sw < iw && sh < ih) };
 }
 
-// Clamp a requested output box so the canvas never exceeds the iOS area cap.
-export function clampBox(w, h, maxPx = LIMITS.maxCanvasPixels) {
-  w = Math.round(w); h = Math.round(h);
-  if (w * h <= maxPx) return { w, h, clamped: false };
-  const k = Math.sqrt(maxPx / (w * h));
-  return { w: Math.floor(w * k), h: Math.floor(h * k), clamped: true };
-}
-
+// Output sizes are exact: a size that would exceed the canvas cap is refused here, so folder name = report = real pixels.
 export function parseSize(str) {
   const m = String(str).trim().match(/^(\d{2,5})\s*[x×*]\s*(\d{2,5})$/i);
   if (!m) return null;
   const w = +m[1], h = +m[2];
-  if (w < 16 || h < 16 || w > 8000 || h > 8000) return null;
+  if (w < 16 || h < 16 || w > 8000 || h > 8000 || w * h > LIMITS.maxCanvasPixels) return null;
   return { w, h, label: `${w}x${h}` };
 }
+export const sizeLabel = (w, h) => `${w}x${h}`;
 
 // ---------- names, SKU
 // Without a SKU list only "_<n>", "_<letter>" and " (<n>)" count as a view suffix: hyphens and digits are common inside SKUs.
@@ -79,20 +77,47 @@ export function matchSku(fileName, skus) {
   const st = stem(fileName).normalize("NFC");
   const low = st.toLowerCase();
   if (skus && skus.length) {
-    let best = null;
+    const cands = [];
     for (const s of skus) {
       const k = s.normalize("NFC").toLowerCase();
-      if (low === k || (low.startsWith(k) && /^[ _.\-(]/.test(low.slice(k.length)))) {
-        if (!best || k.length > best.length) best = s;
-      }
+      if (low === k || (low.startsWith(k) && /^[ _.\-(]/.test(low.slice(k.length)))) cands.push(s);
     }
-    return best ? { sku: best, view: viewIndex(st.slice(best.length)) } : null;
+    if (!cands.length) return null;
+    cands.sort((a, b) => b.length - a.length);
+    const best = cands[0];
+    return { sku: best, view: viewIndex(st.slice(best.length)), candidates: cands, caseDiffers: !st.startsWith(best.normalize("NFC")) };
   }
   let base = st.replace(VIEW_SUFFIX, "").trim();
   if (!base) base = st;
-  return { sku: base, view: viewIndex(st.slice(base.length)) };
+  return { sku: base, view: viewIndex(st.slice(base.length)), candidates: [base], caseDiffers: false };
 }
 function viewIndex(rest) { const m = String(rest).match(/(\d{1,3})/); return m ? +m[1] : (rest.trim() ? 500 : 0); }
+
+// Decide SKU first, then duplicates WITHIN a SKU. Identical bytes under different SKUs are kept and reported.
+// recs: [{id, name, hash}] (unreadable ones already removed by the caller). Returns per-id decisions + notes.
+export function classify(recs, skuList) {
+  const useList = !!(skuList && skuList.length);
+  const out = new Map(), notes = [], ambiguous = [], caseMerged = [], crossSku = [];
+  const firstBySkuHash = new Map(), skusByHash = new Map(), spellings = new Map();
+  for (const r of recs) {
+    const m = matchSku(r.name, useList ? skuList : null);
+    if (!m) { out.set(r.id, { status: "unmatched" }); continue; }
+    if (m.candidates.length > 1) ambiguous.push({ file: r.name, chosen: m.sku, candidates: m.candidates });
+    const key = m.sku.normalize("NFC").toLowerCase();
+    if (!useList) { if (!spellings.has(key)) spellings.set(key, new Set()); spellings.get(key).add(m.sku); }
+    const dk = key + "\u0000" + r.hash;
+    if (firstBySkuHash.has(dk)) { out.set(r.id, { status: "duplicate", sku: m.sku, dupOf: firstBySkuHash.get(dk) }); continue; }
+    firstBySkuHash.set(dk, r.name);
+    if (!skusByHash.has(r.hash)) skusByHash.set(r.hash, new Map());
+    const per = skusByHash.get(r.hash); if (!per.has(key)) per.set(key, { sku: m.sku, file: r.name });
+    out.set(r.id, { status: "queued", sku: m.sku, view: m.view });
+  }
+  for (const [, per] of skusByHash) if (per.size > 1) crossSku.push([...per.values()]);
+  for (const [, set] of spellings) if (set.size > 1) caseMerged.push([...set]);
+  // without a list, use one spelling per SKU (the first seen) so output names are stable
+  if (!useList) for (const d of out.values()) if (d.sku) d.sku = [...spellings.get(d.sku.normalize("NFC").toLowerCase())][0];
+  return { decisions: out, ambiguous, caseMerged, crossSku };
+}
 
 // Assign stable output names: SKU_1, SKU_2… ordered by view index then original name.
 // SKUs are grouped case-insensitively. Different SKUs whose safe file names collide (e.g. "AB 1" and "AB_1" both → "AB_1",
@@ -133,27 +158,33 @@ export function buildReport({ files, skuList, results, settings }) {
       unmatched: files.filter(f => f.status === "unmatched").length,
       skipped: files.filter(f => f.status === "skipped").length,
       possiblyTruncated: files.filter(f => f.status === "ok" && f.truncated).length,
+      failed: files.filter(f => f.status === "failed").length,
       missingSkus: missing.length,
       outputFiles: results.length,
     },
     missingSkus: missing,
     files: files.map(f => ({ name: f.name, size: f.size, status: f.status, reason: f.reason || "", sku: f.sku || "", duplicateOf: f.dupOf || "",
-      width: f.width || 0, height: f.height || 0, exifOrientation: f.orientation || 1, transparent: !!f.hasAlpha, possiblyTruncated: !!f.truncated, decodedDownscaled: !!f.decodedScaled, outputs: f.outputs || [] })),
+      width: f.width || 0, height: f.height || 0, exifOrientation: f.orientation || 1, transparent: !!f.hasAlpha, possiblyTruncated: !!f.truncated, sizeCheckedBeforeDecode: !!f.headerSize, outputs: f.outputs || [] })),
   };
 }
 
-// CSV per yuvi.mp/v0.1 §4.4: UTF-8 BOM, ";" separator (Ukrainian Excel), quotes escaped; a cell starting with = + - @ TAB CR
-// (or full-width ＝＋－＠) gets a "'" prefix, except plain numbers like -12 or 3,5.
-const csvCell = v => {
+// CSV per yuvi.mp/v0.1 §4.4: UTF-8 BOM, ";" separator (Ukrainian Excel), RFC 4180 quoting.
+// A cell whose first visible character (after spaces, NBSP and control characters) is = + - @ or full-width ＝＋－＠,
+// or which starts with TAB/CR, gets a "'" prefix — except plain numbers like -12 or 3,5.
+const LEAD = /^[\s\u0000-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200f\u2028-\u202f\u205f\u2060\u3000\ufeff]*/;
+export function csvCell(v, sep = ";") {
   let s = String(v ?? "");
-  if (/^[=+\-@\t\r\uff1d\uff0b\uff0d\uff20]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s)) s = "'" + s;
-  return /[";\n\r]/.test(s) || s.startsWith("'") ? `"${s.replace(/"/g, '""')}"` : s;
-};
+  const rest = s.replace(LEAD, "");
+  if ((/^[=+\-@\uff1d\uff0b\uff0d\uff20]/.test(rest) || /^[\t\r]/.test(s)) && !/^-?\d+([.,]\d+)?$/.test(s)) s = "'" + s;
+  const needQuote = s.includes(sep) || /["\n\r]/.test(s) || s.startsWith("'") || s !== s.trim();
+  return needQuote ? `"${s.replace(/"/g, '""')}"` : s;
+}
 export function reportCsv(rep, sep = ";") {
   const rows = [["file", "status", "reason", "sku", "duplicate_of", "width", "height", "exif_orientation", "transparent", "outputs"]];
   for (const f of rep.files) rows.push([f.name, f.status, f.reason, f.sku, f.duplicateOf, f.width, f.height, f.exifOrientation, f.transparent ? "yes" : "no", f.outputs.join(" | ")]);
   for (const s of rep.missingSkus) rows.push(["", "missing_sku", "no photo for this SKU", s, "", "", "", "", "", ""]);
-  return "\ufeff" + rows.map(r => r.map(csvCell).join(sep)).join("\r\n") + "\r\n";
+  for (const n of rep.issues || []) rows.push([n.file || "", n.type, n.text, n.sku || "", "", "", "", "", "", ""]);
+  return "\ufeff" + rows.map(r => r.map(c => csvCell(c, sep)).join(sep)).join("\r\n") + "\r\n";
 }
 
 // ---------- EXIF orientation (JPEG APP1). Returns 1..8, 1 when absent.

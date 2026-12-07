@@ -3,7 +3,7 @@
   "id": "MP-002",
   "slug": "product-photo",
   "name_uk": "Фото товарів для магазину",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "status": "draft",
   "entry": "index.html",
   "inputs": [
@@ -13,10 +13,11 @@
         "image/jpeg",
         "image/png",
         "image/webp",
-        "image/heic (Safari only)"
+        "image/heic (Safari only, untested)"
       ],
       "count": 50,
-      "max_bytes": null,
+      "max_bytes": 41943040,
+      "max_batch_bytes": 524288000,
       "max_pixels": 24500000
     },
     {
@@ -60,15 +61,18 @@
   },
   "limits": [
     "No AI: no retouching, background removal or changes to the product.",
-    "Batch: up to 50 photos, up to 4 output sizes, up to 300 MB of results kept in memory; photos over 24.5 MP (e.g. 48 MP iPhone shots) are refused before decoding.",
-    "One photo at a time; canvases and bitmaps released after each photo; output canvas capped at 16.7 MP (iOS Safari limit).",
-    "HEIC/HEIF decodes only where the browser can (Safari); other browsers report it as unreadable.",
-    "WEBP export depends on the browser and is disabled automatically when unsupported.",
+    "Engineering limits, not measured on iPhone: up to 50 photos and 500 MB per batch, 40 MB per file, 24,500,000 pixels per photo, up to 4 output sizes, each output at most 16,777,216 pixels (4096x4096), up to 300 MB of results held for the ZIP.",
+    "Photo pixel size is checked from the file header before decoding for JPEG, PNG, WEBP and GIF; for HEIC and other formats only after decoding.",
+    "Sizes that cannot be produced exactly are refused; folder name, report and real pixels always match.",
+    "A run uses a frozen snapshot of files and settings; controls are locked while it runs; any later change discards the old result.",
+    "Each photo is exported in all chosen sizes or not at all (errors, cancel, result limit).",
+    "Duplicates are detected by SHA-256 within one SKU only; identical photos under different SKUs are kept and reported.",
+    "HEIC decoding and WEBP encoding in Safari are untested; WEBP export is disabled automatically when the browser cannot encode it.",
     "ZIP is store-only (no ZIP64): below 4 GB and 65535 files.",
     "Re-encoding removes EXIF/GPS metadata; the browser may convert colour profiles to sRGB.",
     "Truncated JPEG/PNG files are flagged but still exported because browsers decode them partially.",
     "Download is blocked inside sandboxed iframes (Claude artifacts, /t/ adapter); results are still shown on screen.",
-    "Verified in headless Chromium (iPhone 13 emulation) only; real iPhone Safari not tested yet."
+    "Verified in headless Chromium (iPhone 13 emulation) only; real iPhone Safari acceptance is pending."
   ],
   "delivery": "a[download] only; results always shown on screen; no cross-window APIs"
 }

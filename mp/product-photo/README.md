@@ -6,13 +6,14 @@
 Contract: `yuvi.mp/v0.1` (proposal, coordinator threads YUVI-MP-COORD-001/002). Status: **draft** — not linked from the site, not deployed.
 
 ## What it does
-- Batch input (file picker with multiple selection or drag-and-drop), JPG / PNG / WEBP; HEIC where the browser decodes it (Safari).
-- Output sizes: presets 1000×1000, 1200×1200, 2000×2000, 800×800, 1080×1350, 1200×1600, or custom `WxH` (16–8000 px), up to 4 per batch.
+- Batch input (file picker with multiple selection or drag-and-drop), JPG / PNG / WEBP; HEIC where the browser decodes it (Safari, untested).
+- Output sizes: presets 1000×1000, 1200×1200, 2000×2000, 800×800, 1080×1350, 1200×1600, or custom `WxH` (16–8000 px, ≤ 16.7 MP), up to 4 per batch.
 - Fit: **contain (default)** — the whole photo stays visible and is letterboxed on a background colour; *cover* crops edges only when chosen.
   Small photos are not upscaled unless the user ticks it. Optional padding in %.
 - Format: JPG (quality slider), WEBP (if the browser can encode it), PNG. Transparent background is kept for PNG/WEBP on request;
   for JPG it is flattened onto the chosen colour (white by default).
-- EXIF orientation: the browser applies it on decode; if a browser returns the stored (sideways) pixels, the tool rotates them itself.
+- EXIF orientation 1–8: at start the page checks with a tiny test image whether the browser applies EXIF on decode;
+  if it does not, the tool rotates/mirrors itself. Both paths are tested for all 8 orientations.
 - SKU binding: with a SKU list (one per line or CSV, first column) a file matches the longest SKU it starts with, followed by end or a separator
   (`ABC-12_3.jpg`, `abc-12 (3).png` → `ABC-12`; `ABC-123.jpg` does not match `ABC-12`). Without a list only `_<n>`, `_<letter>` and ` (<n>)`
   are treated as a view suffix, so hyphens and digits inside SKUs survive.
@@ -25,16 +26,32 @@ Contract: `yuvi.mp/v0.1` (proposal, coordinator threads YUVI-MP-COORD-001/002). 
 ## What it does not do
 - No AI retouching, background removal, colour correction or product changes. No upload, no account, no payment, no storage.
 - No ZIP64 (limit 4 GB / 65535 files). No HEIC in Chrome/Firefox. No RAW/TIFF.
+- HEIC decoding and WEBP encoding in Safari are **untested** until the owner's iPhone run.
 
-## Memory limits (iPhone)
-Up to 50 photos per batch, photos over 24.5 MP are refused before decoding (size read from the file header; this lets the 24 MP iPhone
-default 5712×4284 through and refuses 48 MP shots), up to 4 sizes,
-up to 300 MB of results held for the ZIP. One photo is decoded at a time; every canvas is shrunk to 0×0 and the bitmap is closed right after use.
-The output canvas never exceeds 16.7 MP (iOS Safari limit). These limits are engineering choices, **not measured on a real iPhone**.
+## Limits (engineering limits, not measured on iPhone)
+| Limit | Value |
+|---|---|
+| Photos per batch | 50 |
+| Input per batch | 500 MB |
+| Input file | 40 MB |
+| Photo size | 24,500,000 pixels ("24 MP class": the 24 MP iPhone default 5712×4284 passes, 48 MP is refused) |
+| Output sizes per batch | 4 |
+| One output | ≤ 16,777,216 pixels (4096×4096, iOS Safari canvas cap) — bigger sizes are refused, never shrunk |
+| Results held for the ZIP | 300 MB, checked before each result is added |
 
-Experiment (off by default): decoding big photos straight to ~1.5× the needed size (`createImageBitmap` resize options).
-In headless Chromium it gave no memory gain (23 photos of 24/12 MP: largest renderer peak 299 MB with it vs 279 MB without, 5.2 s vs 4.2 s),
-so it stays off until it is measured on iPhone Safari.
+The photo size is read from the file header **before decoding** for JPEG, PNG, WEBP and GIF. For HEIC and other formats
+the size is known **only after decoding**, so the check happens then. One photo is decoded at a time; canvases are shrunk to 0×0
+and bitmaps closed right after use. Agreed with the coordinator (contract yuvi.mp/v0.1); the real iPhone check is the owner's Safari run.
+
+## Run safety (R2)
+- A run works on a frozen snapshot of files and settings. While it runs, controls are locked and a second run is refused.
+- Any change after a run (files, sizes, format, SKU list…) discards the old result, its previews and Blob URLs.
+- Each photo is committed in **all** chosen sizes or not at all: an error, cancel or the result limit never leaves a partial photo in the ZIP.
+  After cancel or the limit the result is marked partial and the ZIP name ends with `-partial`.
+- SKU is decided first; duplicates (SHA-256) are only skipped **within one SKU**. Identical photos under different SKUs are kept and reported.
+  Ambiguous matches (`ABC-1-2.jpg` fits `ABC` and `ABC-1`) and SKUs differing only by case are reported.
+- CSV cells whose first visible character (after spaces, NBSP or control characters) is `= + - @` (or full-width) get a `'` prefix,
+  except plain numbers; quoting follows RFC 4180 and is checked with Python's `csv` reader.
 
 ## Delivery
 `a[download]` only. Results are always shown on screen (summary, issue lists, previews, report as text).
@@ -46,9 +63,10 @@ No cross-window APIs are used (checked by a test).
 node --test "mp/product-photo/tests/*.test.mjs"           # engine, no dependencies
 node mp/product-photo/tests/e2e.browser.mjs /tmp/pp-e2e    # headless Chromium via Playwright (iPhone 13 emulation), python3 + Pillow for independent checks
 ```
-All test photos are synthetic and drawn in the browser (`demo/demo.js`, the e2e script). The e2e script re-opens the produced ZIP with
-Python `zipfile` and Pillow and checks pixels: corner markers survive "contain", EXIF-6 output is upright, PNG alpha survives,
-JPG transparency is flattened to white, small photos are not upscaled, no EXIF left in outputs.
+All test photos are synthetic and drawn in the browser (`demo/demo.js`, the e2e script). The e2e script re-opens the produced ZIPs with
+Python `zipfile` and Pillow and checks pixels and real formats: no crop in "contain", EXIF 1–8 upright and not mirrored (browser path and
+the tool's own rotation), PNG alpha kept, JPG flattened, no upscale, no EXIF left, output format = chosen format, pixel size = folder name.
+It also covers the run lock, snapshot, invalidation, cancel and result-limit atomicity, input limits and the sandboxed iframe.
 
 ## Files
 `index.html` (CSP: `connect-src 'none'`, noindex), `manifest.json`, `engine.js` (pure logic), `app.js` (UI), `style.css`, `demo/demo.js`, `tests/`.

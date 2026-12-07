@@ -31,13 +31,15 @@ test("fitRect padding shrinks the drawable area", () => {
   const f = E.fitRect(1000, 1000, 1000, 1000, { padPct: 10 });
   assert.deepEqual([f.dw, f.dx], [800, 100]);
 });
-test("clampBox respects the iOS 16.7 MP canvas limit", () => {
-  assert.deepEqual(E.clampBox(2000, 2000), { w: 2000, h: 2000, clamped: false });
-  const c = E.clampBox(8000, 8000);
-  assert.ok(c.clamped && c.w * c.h <= E.LIMITS.maxCanvasPixels && c.w === c.h);
+test("sizes over the 16.7 MP canvas cap are refused, never silently shrunk", () => {
+  assert.deepEqual(E.parseSize("4096x4096"), { w: 4096, h: 4096, label: "4096x4096" });
+  assert.equal(E.parseSize("4097x4096"), null);
+  assert.equal(E.parseSize("8000x8000"), null);
+  assert.equal(E.sizeLabel(1080, 1350), "1080x1350");
 });
-test("memory limits: 50 photos, 24 MP class (iPhone 24 MP default passes, 48 MP refused)", () => {
-  assert.equal(E.LIMITS.maxFiles, 50);
+test("memory limits: 50 photos, 40 MB/file, 500 MB/batch, 4 sizes, 300 MB results, 24 MP class", () => {
+  assert.equal(E.LIMITS.maxFiles, 50); assert.equal(E.LIMITS.maxFileBytes, 40 * 1048576); assert.equal(E.LIMITS.maxBatchBytes, 500 * 1048576);
+  assert.equal(E.LIMITS.maxSizes, 4); assert.equal(E.LIMITS.maxOutputBytes, 300 * 1048576); assert.equal(E.LIMITS.maxSourcePixels, 24500000);
   assert.ok(5712 * 4284 <= E.LIMITS.maxSourcePixels);
   assert.ok(8064 * 6048 > E.LIMITS.maxSourcePixels);
 });
@@ -54,19 +56,44 @@ test("SKU list parsing: lines, CSV, header, duplicates", () => {
 });
 test("matchSku with list: longest prefix + separator, case-insensitive", () => {
   const list = ["ABC-1", "ABC-12", "X"];
-  assert.deepEqual(E.matchSku("abc-12_3.JPG", list), { sku: "ABC-12", view: 3 });
-  assert.deepEqual(E.matchSku("ABC-1 (2).png", list), { sku: "ABC-1", view: 2 });
-  assert.deepEqual(E.matchSku("ABC-1.jpg", list), { sku: "ABC-1", view: 0 });
+  const m = E.matchSku("abc-12_3.JPG", list);
+  assert.deepEqual([m.sku, m.view, m.candidates], ["ABC-12", 3, ["ABC-12"]]);
+  const a = E.matchSku("ABC-1 (2).png", list);
+  assert.deepEqual([a.sku, a.view], ["ABC-1", 2]);
+  assert.deepEqual([E.matchSku("ABC-1.jpg", list).sku, E.matchSku("ABC-1.jpg", list).view], ["ABC-1", 0]);
+  assert.deepEqual(E.matchSku("ABC-1-2.jpg", ["ABC", "ABC-1"]).candidates, ["ABC-1", "ABC"]);   // ambiguous: both fit
   assert.equal(E.matchSku("ABC-123.jpg", list), null);       // not ABC-12 / ABC-1: next char is a digit
   assert.equal(E.matchSku("holiday.jpg", list), null);
   assert.equal(E.matchSku("folder/sub/X_1.jpg", list).sku, "X");
 });
 test("matchSku without list keeps hyphens and digits inside the SKU", () => {
-  assert.deepEqual(E.matchSku("ABC-123_2.jpg"), { sku: "ABC-123", view: 2 });
-  assert.deepEqual(E.matchSku("ABC-123 (4).jpg"), { sku: "ABC-123", view: 4 });
-  assert.deepEqual(E.matchSku("ABC-123.jpg"), { sku: "ABC-123", view: 0 });
+  const pick = m => [m.sku, m.view];
+  assert.deepEqual(pick(E.matchSku("ABC-123_2.jpg")), ["ABC-123", 2]);
+  assert.deepEqual(pick(E.matchSku("ABC-123 (4).jpg")), ["ABC-123", 4]);
+  assert.deepEqual(pick(E.matchSku("ABC-123.jpg")), ["ABC-123", 0]);
   assert.equal(E.matchSku("ABC-123_b.jpg").sku, "ABC-123");
   assert.equal(E.matchSku("_1.jpg").sku, "_1");
+});
+test("classify: SKU first, duplicates only within one SKU; identical photos of different SKUs are kept", () => {
+  const recs = [
+    { id: 1, name: "A_1.jpg", hash: "h1" }, { id: 2, name: "A_2.jpg", hash: "h1" },   // same SKU, same bytes → duplicate
+    { id: 3, name: "B_1.jpg", hash: "h1" },                                            // other SKU, same bytes → kept
+    { id: 4, name: "C_1.jpg", hash: "h2" }, { id: 5, name: "zzz.jpg", hash: "h3" },
+  ];
+  const r = E.classify(recs, ["A", "B", "C"]);
+  assert.equal(r.decisions.get(1).status, "queued");
+  assert.deepEqual([r.decisions.get(2).status, r.decisions.get(2).dupOf], ["duplicate", "A_1.jpg"]);
+  assert.equal(r.decisions.get(3).status, "queued");
+  assert.equal(r.decisions.get(5).status, "unmatched");
+  assert.equal(r.crossSku.length, 1);
+  assert.deepEqual(r.crossSku[0].map(x => x.sku).sort(), ["A", "B"]);
+});
+test("classify reports ambiguous matches and case-only SKU differences", () => {
+  const amb = E.classify([{ id: 1, name: "ABC-1-2.jpg", hash: "x" }], ["ABC", "ABC-1"]);
+  assert.deepEqual(amb.ambiguous, [{ file: "ABC-1-2.jpg", chosen: "ABC-1", candidates: ["ABC-1", "ABC"] }]);
+  const cs = E.classify([{ id: 1, name: "abc_1.jpg", hash: "x" }, { id: 2, name: "ABC_2.jpg", hash: "y" }], null);
+  assert.deepEqual(cs.caseMerged, [["abc", "ABC"]]);
+  assert.equal(cs.decisions.get(2).sku, "abc");   // one spelling per SKU
 });
 test("safeName removes unsafe characters and reserved Windows names", () => {
   assert.equal(E.safeName("A/B:C*?"), "A_B_C");
@@ -183,6 +210,19 @@ test("looksTruncated flags cut-off JPEG/PNG", () => {
   const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
   assert.equal(E.looksTruncated(png, "image/png"), false);
   assert.equal(E.looksTruncated(png.slice(0, 10), "image/png"), true);
+});
+test("CSV: formulas hidden behind spaces / control characters are neutralised; real CSV reader round-trip", () => {
+  const nasty = [" =1+1", "\u00a0+cmd", "\u0001@x", "\u3000-y", "\t=t", "\r=r", "\uff1dz", "a;b", 'q"uote', "line\nbreak", " pad ", "-12", "3,5", "-", "normal"];
+  for (const v of nasty.slice(0, 7)) assert.ok(E.csvCell(v).startsWith(`"'`), JSON.stringify(v) + " → " + E.csvCell(v));
+  assert.equal(E.csvCell("-12"), "-12"); assert.equal(E.csvCell("3,5"), "3,5"); assert.equal(E.csvCell("normal"), "normal");
+  const rep = { files: nasty.map(n => ({ name: n, status: "ok", reason: "", sku: n, duplicateOf: "", width: 1, height: 1, exifOrientation: 1, transparent: false, outputs: [] })), missingSkus: [], issues: [] };
+  const dir = mkdtempSync(join(tmpdir(), "pp-csv-")); const p = join(dir, "r.csv"); writeFileSync(p, E.reportCsv(rep));
+  const out = JSON.parse(execFileSync("python3", ["-I", "-c", `
+import csv,sys,json
+rows=list(csv.reader(open(sys.argv[1],encoding="utf-8-sig",newline=""),delimiter=";"))
+print(json.dumps([r[0] for r in rows[1:]]))`, p]).toString());
+  const expect = nasty.map(v => (/^[\s\u0000-\u001f\u00a0\u3000]*[=+\-@\uff1d]/.test(v) || /^[\t\r]/.test(v)) && !/^-?\d+([.,]\d+)?$/.test(v) ? "'" + v : v);
+  assert.deepEqual(out, expect);
 });
 test("crc32 known vector", () => {
   assert.equal(E.crc32(new TextEncoder().encode("123456789")), 0xcbf43926);
