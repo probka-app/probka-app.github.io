@@ -131,6 +131,34 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
   P("choice/demo labelled (no claim of real generation)", /рекомендовано · демо/.test(demo) && /· демо/.test(demo), {});
   await c5.close();
 
+  // ---------- 6. (REFERENCE-001 round) page draft only in the editor; approval works on a held snapshot; reference page
+  const draftHome = withBtn({ background: "#181818", color: "#ffffff" });
+  const c6 = await mk({ "uvt.page.home": { versions: [], approved: null, draft: draftHome } });
+  p = await open(c6, "/s/?yv=d"); await p.waitForTimeout(200);
+  const bgBtn = () => p.$eval('[data-cid="hero-account"]', e => getComputedStyle(e).backgroundColor);
+  const outside = await bgBtn(), fab = await p.locator(".ed-fab").innerText();
+  await edit(p); const inside = await bgBtn();
+  P("draft/page draft shown only in the editor; the button says a draft waits", outside === "rgb(255, 255, 255)" && inside === "rgb(24, 24, 24)" && /чернетка/.test(fab), { outside, inside, fab });
+  await p.click('[data-cid="hero-account"]');
+  await p.evaluate(() => { window.YS_EDITOR.busy = true; });
+  const before = await p.evaluate(() => JSON.stringify(window.YS_EDITOR.spec));
+  await p.click('.ed-bar .row:has(label:text-is("Фон")) button.sw[title="#101010"]'); await p.waitForTimeout(150);
+  const held = before === await p.evaluate(() => JSON.stringify(window.YS_EDITOR.spec)) && /Триває затвердження/.test(await p.locator("[data-status]").innerText());
+  await p.evaluate(() => { window.YS_EDITOR.busy = false; });
+  P("snapshot/edits are held while an approval runs", held, {});
+  await p.click('.ed-bar button:has-text("Затвердити версію")'); await p.waitForTimeout(400);
+  s = await kv(p);
+  P("snapshot/approval writes exactly the checked draft", s["uvt.page.home"]?.approved === 1 && JSON.stringify(s["uvt.page.home"].versions[0].spec) === JSON.stringify(draftHome), {});
+  await p.click(".ed-fab"); await p.waitForTimeout(200);
+  P("draft/after approval the page shows it outside the editor", (await bgBtn()) === "rgb(24, 24, 24)" && !/чернетка/.test(await p.locator(".ed-fab").innerText()), {});
+  await c6.close();
+  const c7 = await b.newContext({ viewport: { width: 440, height: 956 }, deviceScaleFactor: 2, locale: "uk-UA" }); p = await c7.newPage();
+  c7.on("request", r => { const u = new URL(r.url()); if (u.host !== "localhost:8787" && !["data:", "blob:"].includes(u.protocol)) ext.push(r.url()); });
+  await p.goto(BASE + "/preview/reference.html"); await p.waitForTimeout(200);
+  const rb = await p.$$eval(".cmp button", bs => bs.map(x => { const r = x.getBoundingClientRect(), c = getComputedStyle(x); return { h: Math.round(r.height), radius: c.borderRadius, bg: c.backgroundColor }; }));
+  P("reference/comparison page renders both button forms from DS components", rb.length === 2 && rb.every(x => x.bg === "rgb(255, 255, 255)" && x.h >= 44), { rb });
+  await p.screenshot({ path: `${OUT}/ref_compare.png`, fullPage: true }); await c7.close();
+
   P("no external requests (R3)", ext.length === 0, { ext });
   fs.writeFileSync(`${OUT}/e2e_r3.jsonl`, log.map(x => JSON.stringify(x)).join("\n") + "\n");
   console.log(`\n${log.filter(x => x.ok).length}/${log.length} passed`); await b.close();
