@@ -1,6 +1,6 @@
 // PageSpec patches: the only way the editor and text commands change a page.
 // Every op is allowlisted and validated; a patch is bound to the hash of the spec it was made for.
-import { TYPES, STYLE_KEYS, validStyle, safeHref, findComp, LANG } from "./core.js";
+import { TYPES, STYLE_KEYS, validStyle, safeHref, findComp, LANG, inPalette, TOKEN_COLORS, SEMANTIC_ONLY } from "./core.js";
 
 export const clone = o => JSON.parse(JSON.stringify(o));
 export const TEXT_PROPS = { hero: ["title", "text"], heading: ["text"], text: ["text"], button: ["text"], card: ["title", "text", "badge"], footer: ["text"], image: ["alt"] };
@@ -20,7 +20,7 @@ function reId(c) { c.id = newId(c.type); (c.children || []).forEach(reId); retur
 function count(spec) { let n = 0; const w = l => l.forEach(c => { n++; if (c.children) w(c.children); }); w(spec.components); return n; }
 
 function need(cond, msg) { if (!cond) throw new Error(msg); }
-function validToken(k, v) { const r = TOKEN_KEYS[k]; if (!r) return false; return validStyle(r === "color" ? "color" : k === "radius" ? "radius" : "fontFamily", v); }
+function validToken(k, v) { const r = TOKEN_KEYS[k]; if (!r) return false; if (TOKEN_COLORS[k]) return TOKEN_COLORS[k].includes(String(v).toLowerCase()); return validStyle(r === "color" ? "color" : k === "radius" ? "radius" : "fontFamily", v); }
 
 // apply one op to a (cloned) spec in place; throws on anything not allowlisted
 function applyOp(spec, op) {
@@ -29,7 +29,7 @@ function applyOp(spec, op) {
     case "style": {
       need(f, "unknown element " + op.id); need(STYLE_KEYS[op.key], "style key not allowed: " + op.key);
       f.c.style = f.c.style || {};
-      if (op.value == null) delete f.c.style[op.key]; else { need(validStyle(op.key, op.value), `bad value for ${op.key}`); f.c.style[op.key] = op.value; }
+      if (op.value == null) delete f.c.style[op.key]; else { need(validStyle(op.key, op.value, f.c.type), `${op.key} ${op.value} is not allowed for ${f.c.type} (colour roles)`); f.c.style[op.key] = op.value; }
       return;
     }
     case "prop": {
@@ -63,7 +63,7 @@ function applyOp(spec, op) {
     case "typeStyle": {
       need(TYPES.includes(op.type), "unknown type"); need(STYLE_KEYS[op.key], "style key not allowed");
       spec.typeStyles = spec.typeStyles || {}; const ts = spec.typeStyles[op.type] = spec.typeStyles[op.type] || {};
-      if (op.value == null) delete ts[op.key]; else { need(validStyle(op.key, op.value), `bad value for ${op.key}`); ts[op.key] = op.value; }
+      if (op.value == null) delete ts[op.key]; else { need(validStyle(op.key, op.value, op.type), `${op.key} ${op.value} is not allowed for ${op.type} (colour roles)`); ts[op.key] = op.value; }
       return;
     }
     case "token": {
@@ -84,15 +84,17 @@ export function applyGlobal(g, ops) {
 export function countType(spec, type) { let n = 0; const w = l => l.forEach(c => { if (c.type === type) n++; if (c.children) w(c.children); }); w(spec.components || []); return n; }
 
 // ---------- text commands → patch (deterministic, EN + UK). Unknown requests go to the executor queue.
-const COLORS = [[/червон|\bred\b/, "#e5484d"], [/син[іьяюеи]|\bblue\b/, "#3b82f6"], [/блакит|light blue|cyan/, "#38bdf8"], [/зелен|\bgreen\b/, "#22c55e"],
-  [/жовт|золот|yellow|gold/, "#f2c94c"], [/біл|white/, "#ffffff"], [/чорн|black/, "#000000"], [/помаранч|оранж|orange/, "#f97316"],
-  [/фіолет|purple|violet/, "#8b5cf6"], [/рожев|pink/, "#ec4899"], [/сір|gr[ae]y/, "#9ca3af"], [/темн|dark/, "#151517"]];
+// Colour words map only to the YuVi DS v0.1 palette (candidates, see ds/tokens.css). Words for colours outside the agreed
+// palette (gold, yellow, orange, purple, pink) map to null: the command is refused with a message instead of guessing.
+const COLORS = [[/червон|\bred\b/, "#f87171"], [/блакит|light blue|cyan/, "#60a5fa"], [/син[іьяюеи]|\bblue\b/, "#60a5fa"], [/зелен|\bgreen\b/, "#4ade80"],
+  [/жовт|золот|yellow|gold/, null], [/біл(?!ьш)|white/, "#ffffff"], [/чорн|black/, "#000000"], [/помаранч|оранж|orange/, null],
+  [/фіолет|purple|violet/, null], [/рожев|pink/, null], [/сір|gr[ae]y/, "#a3a3a3"], [/темн|dark/, "#101010"]];
 const TYPE_WORDS = [[/кнопк|button/, "button"], [/заголов|heading|title/, "heading"], [/картк|card/, "card"], [/футер|підвал|footer/, "footer"], [/зображ|картинк|image|picture/, "image"], [/абзац|paragraph/, "text"]];
 const DEF_SIZE = { hero: 48, heading: 24, text: 16, button: 16, card: 16, footer: 14, image: 16 };
 
 export function parseCommand(text, sel, spec) {
-  const s = " " + text.toLowerCase() + " ", ops = [], said = [];
   const quoted = text.match(/[«"“]([^»"”]{1,300})[»"”]/);
+  const s = " " + (quoted ? text.replace(quoted[0], " ") : text).toLowerCase() + " ", ops = [], said = [];   // words inside quotes are new text, not commands
   const allPages = /всіх сторінк|усіх сторінк|all pages|everywhere|скрізь|всюди/.test(s);
   let allType = null;
   const m = s.match(/(всі|усі|кожн\S*|all|every)\s+(\S+)/);
@@ -106,10 +108,16 @@ export function parseCommand(text, sel, spec) {
     said.push(words);
   };
   const hex = s.match(/#[0-9a-f]{6}\b/);
-  let color = hex ? hex[0] : null; if (!color) for (const [re, c] of COLORS) if (re.test(s)) { color = c; break; }
+  let color = hex ? hex[0] : null, refused = null, said0 = color;
+  if (!color) for (const [re, c] of COLORS) if (re.test(s)) { color = c; said0 = (s.match(re) || [""])[0].trim(); if (c === null) refused = said0; break; }
+  let reason = refused ? "palette" : null;
+  if (color && !inPalette(color)) { refused = color; color = null; reason = "palette"; }
+  if (color && SEMANTIC_ONLY.includes(color)) { refused = said0; color = null; reason = "semantic"; }   // green/red = status only
   if (color) {
-    if (/фон|тло|background|bg\b/.test(s)) style("background", color, `background ${color}`);
-    else if (!target && /акцент|accent|тем[аиу]|theme/.test(s)) { ops.push({ op: "token", key: "accent", value: color, global: allPages }); said.push(`accent colour ${color}`); }
+    const tokenCmd = !target && /акцент|accent|тем[аиу]|theme/.test(s);
+    if (tokenCmd && !TOKEN_COLORS.accent.includes(color)) { refused = said0; reason = "locked"; }
+    else if (/фон|тло|background|bg\b/.test(s)) style("background", color, `background ${color}`);
+    else if (tokenCmd) { ops.push({ op: "token", key: "accent", value: color, global: allPages }); said.push(`accent colour ${color}`); }
     else style("color", color, `text colour ${color}`);
   }
   const cur = target?.c ? (target.c.style?.fontSize || (spec.typeStyles?.[target.c.type]?.fontSize) || DEF_SIZE[target.c.type] || 16) : DEF_SIZE[target?.type] || 16;
@@ -146,6 +154,18 @@ export function parseCommand(text, sel, spec) {
   if (/додай|add /.test(s)) for (const [re, ty] of [[/кнопк|button/, "button"], [/заголов|heading/, "heading"], [/картк|card/, "card"], [/текст|text|абзац/, "text"]]) if (re.test(s)) {
     ops.push({ op: "insert", after: sel?.id || null, comp: { type: ty } }); said.push(`add ${ty}`); break;
   }
+  if (refused && ops.length) said.push(`colour “${refused}” refused: ${reason === "semantic" ? "reserved for status" : reason === "locked" ? "theme colours are locked" : "outside the agreed palette"}`);
   const where = !target ? (ops.length ? "page" : "") : target.scope === "el" ? `${target.c.type} “${target.c.id}”` : target.scope === "page" ? `all ${target.type}s on this page` : `all ${target.type}s on all pages`;
-  return { ops, understood: said.length ? `${said.join(", ")}${where ? " — " + where : ""}` : "", needsTarget: !target && !ops.length && !!(color || px) };
+  return { ops, understood: said.length ? `${said.join(", ")}${where ? " — " + where : ""}` : "", needsTarget: !target && !ops.length && !!(color || px), refused, reason };
+}
+
+// Old stored global designs may hold values the current rules refuse (gold accent, blue headings). Used by the editor on
+// load and by the cabinet before restoring a kept design (audit R2B-FINISH A-L3), so refused values are never written back.
+export function cleanGlobal(g) {
+  const out = { tokens: {}, typeStyles: {} }; g = g || {};
+  for (const [k, v] of Object.entries(g.tokens || {})) { try { applyGlobal(out, [{ op: "token", key: k, value: v }]); out.tokens[k] = v; } catch {} }
+  for (const [ty, st] of Object.entries(g.typeStyles || {})) for (const [k, v] of Object.entries(st || {})) {
+    try { applyGlobal({ tokens: {}, typeStyles: {} }, [{ op: "typeStyle", type: ty, key: k, value: v }]); (out.typeStyles[ty] = out.typeStyles[ty] || {})[k] = v; } catch {}
+  }
+  return out;
 }
