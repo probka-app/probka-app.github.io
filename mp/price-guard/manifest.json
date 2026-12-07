@@ -1,0 +1,30 @@
+{
+  "schema": "yuvi.mp/v0",
+  "id": "MP-001",
+  "slug": "price-guard",
+  "name_uk": "Price Guard — порівняння прайсів",
+  "version": "0.1.0",
+  "status": "draft",
+  "entry": "index.html",
+  "inputs": [{ "kind": "csv", "count": 2, "max_bytes": 20000000 }],
+  "outputs": [{ "kind": "csv", "filename": "price-guard-report-YYYYMMDD.csv" }],
+  "processing": "local",
+  "network": "none",
+  "ai": "none",
+  "storage": "none",
+  "data": "synthetic-only",
+  "pricing": { "hypothesis_uah": null, "confirmed": false },
+  "payment": "none",
+  "tests": { "cmd": "node --test \"mp/price-guard/tests/*.test.mjs\"", "commit": null, "result": null },
+  "limits": [
+    "CSV only; XLSX is refused with a 'save as CSV' instruction (not in first MVP)",
+    "Exact SKU match after trimming spaces; case/dash/zero/look-alike differences are flagged as ambiguous, never auto-matched",
+    "Duplicate SKUs are reported, not compared",
+    "Prices like 1,250 or 1.250 (three digits after one separator) are refused as ambiguous",
+    "Single currency assumed (UAH); a currency column is not interpreted",
+    "Up to 20 MB and 200 000 rows per file; measured 2 x 50 000 rows in Node only",
+    "Encodings: UTF-8, fallback Windows-1251",
+    "Tested in Chromium with iPhone 13 emulation, not on real Safari/iPhone",
+    "Inside sandboxed iframes the CSV download may be blocked; 'Показати як текст' is the fallback"
+  ]
+}
