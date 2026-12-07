@@ -47,6 +47,12 @@
       <option value="unknown" selected>Невідомо — не вважати оплатою (рекомендовано)</option>
       <option value="settled">Я підтверджую: у цьому джерелі порожній статус = успішна операція</option>
     </select>
+    <label for="negativeAmount">Що означає від’ємна сума без типу операції?</label>
+    <select id="negativeAmount">
+      <option value="review" selected>Невідомо — на перевірку (рекомендовано)</option>
+      <option value="refund-if-untyped">Я підтверджую: у цьому джерелі «−» без типу = повернення</option>
+    </select>
+    <p class="muted">Рядок з типом «оплата» і від’ємною сумою завжди йде на перевірку, незалежно від цього вибору.</p>
   </section>
 
   <p><button id="run" type="button" class="primary" disabled>Звірити</button></p>

@@ -4,7 +4,7 @@
 // Output is a technical comparison of two files. It is not an accounting or legal determination,
 // and a balanced sum does not prove that money was actually received.
 
-export const ENGINE_VERSION = "0.2.0";
+export const ENGINE_VERSION = "0.3.0";
 export const LIMITS = Object.freeze({ maxChars: 5_000_000, maxRows: 50_000, maxCols: 200 });
 
 // ---------- CSV parsing (strict RFC 4180 + BOM + delimiter detection) ----------
@@ -171,10 +171,11 @@ export function formatMinor(v, ccy) {
 
 // ---------- Vocabulary ----------
 
-const REFUND_WORDS = new Set(["refund", "return", "chargeback", "reversal", "повернення", "повернення коштів", "відшкодування", "refunded"]);
-const PAYMENT_WORDS = new Set(["", "payment", "pay", "sale", "оплата", "платіж", "надходження", "charge", "capture"]);
+const REFUND_WORDS = new Set(["refund", "return", "chargeback", "reversal", "повернення", "повернення коштів", "відшкодування"]);
+const PAYMENT_WORDS = new Set(["payment", "pay", "sale", "оплата", "платіж", "надходження", "charge", "capture"]);
 const FAILED = new Set(["failed", "declined", "cancelled", "canceled", "void", "error", "rejected", "відхилено", "скасовано", "неуспішно", "помилка"]);
 const PENDING = new Set(["pending", "processing", "in progress", "hold", "authorized", "очікує", "в обробці", "обробляється"]);
+const REFUND_STATUS = new Set(["refunded", "returned", "chargeback", "reversed", "повернено", "відшкодовано"]);
 const SETTLED = new Set(["success", "succeeded", "completed", "paid", "settled", "ok", "успішно", "оплачено", "зараховано", "виконано"]);
 
 // ---------- Core ----------
@@ -185,7 +186,7 @@ const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
 
 /**
  * reconcile(ordersText, paymentsText, options)
- * options: { ordersMap, paymentsMap, defaultCurrency, emptyStatus: "unknown" | "settled", limits }
+ * options: { ordersMap, paymentsMap, defaultCurrency, emptyStatus: "unknown" | "settled", negativeAmount: "review" | "refund-if-untyped", limits }
  *  - emptyStatus "unknown" (default): a payment row with an empty status is NOT treated as received money.
  *  - emptyStatus "settled": the user states that in this source an empty status means a completed payment.
  * Payment buckets: counted (unique, readable, completed, linked, same currency) | uncertain | excluded (failed) | unlinked.
@@ -231,8 +232,14 @@ export function reconcile(ordersText, paymentsText, options = {}) {
   const nearIndex = new Map();
   for (const id of ordersById.keys()) push(nearIndex, nearKey(id), id);
 
-  // ---- Payments: every row is parsed; duplicate checks use raw cells, so broken rows still count as repeats ----
-  const pidGroups = new Map(), sigGroups = new Map();
+  // ---- Payments: every row is parsed; operation direction is resolved without guessing ----
+  // Direction rules (shown in reports):
+  //  - type refund/повернення: refund; the amount is a magnitude (positive or negative sign both mean money back).
+  //  - type payment/оплата: payment; a negative amount is a CONFLICT (REVIEW), never silently turned into a refund.
+  //  - empty type: positive = payment; negative = REVIEW unless the user confirms "negative amount without type = refund".
+  //  - status like "refunded/повернено" on a non-refund row, or zero amount: CONFLICT (REVIEW).
+  const negativeAsRefund = options.negativeAmount === "refund-if-untyped";
+  const pidGroups = new Map();
   const payments = pRows.map((r, k) => {
     const line = pCsv.lines[k + 1];
     const pid = pm.payment_id >= 0 ? cell(r, pm.payment_id).trim() : "";
@@ -243,34 +250,58 @@ export function reconcile(ordersText, paymentsText, options = {}) {
     const a = parseAmount(cell(r, pm.amount), c.ok ? c.value : "XXX");
     if (!a.ok) issues.push(a.reason);
     const type = norm(cell(r, pm.type)), statusWord = norm(cell(r, pm.status));
-    let isRefund = REFUND_WORDS.has(type);
-    const typeKnown = isRefund || PAYMENT_WORDS.has(type);
+    const typeKind = REFUND_WORDS.has(type) ? "refund" : type === "" ? "empty" : PAYMENT_WORDS.has(type) ? "payment" : "unknown";
     const settle = FAILED.has(statusWord) ? "failed" : PENDING.has(statusWord) ? "pending" : SETTLED.has(statusWord) ? "settled"
-      : statusWord === "" && emptyStatusSettled ? "settled" : "unknown";
-    let amount = null;
+      : REFUND_STATUS.has(statusWord) ? "refund-status" : statusWord === "" && emptyStatusSettled ? "settled" : "unknown";
+    let amount = null, direction = "", conflict = "";
     if (a.ok) {
-      amount = a.value;
-      if (isRefund) amount = amount > 0n ? -amount : amount; // refund typed with a positive amount
-      else if (amount < 0n) isRefund = true;                  // negative payment = refund
+      const v = a.value; amount = v;
+      if (v === 0n) conflict = "нульова сума";
+      else if (typeKind === "refund") { amount = v > 0n ? -v : v; direction = "refund"; }
+      else if (typeKind === "payment") { if (v < 0n) conflict = `тип «${type}» з від’ємною сумою`; else direction = "payment"; }
+      else if (typeKind === "empty") {
+        if (v > 0n) direction = "payment";
+        else if (negativeAsRefund) direction = "refund";
+        else conflict = "від’ємна сума без типу — політику джерела не підтверджено";
+      }
+      if (settle === "refund-status" && typeKind !== "refund") conflict = conflict || `статус «${statusWord}» суперечить типу операції`;
+      if (conflict) direction = "";
     }
-    const sig = [ref, cell(r, pm.amount).trim(), cell(r, pm.currency).trim().toUpperCase(), cell(r, pm.date).trim(), type, statusWord].join("\u0001");
-    const p = { line, payment_id: pid, ref, currency: c.ok ? c.value : "", amount, isRefund, issues, defaulted: !!c.defaulted,
-      bucket: "", status: "", note: "", _type: type, _typeKnown: typeKnown, _settle: settle, _status: statusWord, _sig: sig };
+    const p = { line, payment_id: pid, ref, currency: c.ok ? c.value : "", amount, direction, isRefund: direction === "refund", issues, defaulted: !!c.defaulted,
+      bucket: "", status: "", note: "", _type: type, _typeKind: typeKind, _settle: settle, _status: statusWord, _conflict: conflict };
     if (issues.length) rowErrors.push({ file: "payments", line, id: pid || ref, issues });
-    if (pid) push(pidGroups, pid, p); else push(sigGroups, sig, p);
+    if (pid) push(pidGroups, pid, p);
     return p;
   });
 
+  // Possible repeats by canonical meaning: reference + currency + amount in minor units + direction (raw text is ignored).
+  // A group is ambiguous when it has 2+ rows and at least one row has no payment_id; rows with distinct real IDs alone are separate payments.
+  const canonGroups = new Map();
+  for (const p of payments) if (p.amount !== null && p.currency && p.ref && p.direction && p._settle !== "failed" && !p.issues.length)
+    push(canonGroups, [p.ref, p.currency, p.amount.toString(), p.direction].join("\u0001"), p);
+  const repeatOf = new Map();
+  for (const g of canonGroups.values()) if (g.length > 1 && g.some(p => !p.payment_id)) for (const p of g) repeatOf.set(p, g);
+
+  const register = { limitingLines: [], limitedCurrencies: new Set(), limitedAll: false };
+  const potential = new Map(); // order id -> lines of unlinked payments whose reference looks similar
   for (const p of payments) {
     const dupPid = p.payment_id ? pidGroups.get(p.payment_id).length : 0;
-    const dupSig = p.payment_id ? 0 : sigGroups.get(p._sig).length;
-    if (!p.ref) { p.status = "NO_REFERENCE"; p.bucket = "unlinked"; p.note = "немає посилання на замовлення"; continue; }
+    const rep = repeatOf.get(p);
+    const limitRegister = why => {
+      p.bucket = "unlinked"; register.limitingLines.push(p.line);
+      if (p.currency) register.limitedCurrencies.add(p.currency); else register.limitedAll = true;
+      p.note = why + " — обмежує висновки для " + (p.currency ? `усіх замовлень у ${p.currency}` : "усіх замовлень");
+    };
+    if (p.issues.includes("ROW_WIDTH_MISMATCH")) { p.status = "UNATTRIBUTED_ROW"; limitRegister(`ширина рядка не збігається із заголовком, прив’язка невідома (${p.issues.join(", ")})`); continue; }
+    if (!p.ref) { p.status = "NO_REFERENCE"; limitRegister("немає посилання на замовлення"); continue; }
     const targets = ordersById.get(p.ref);
     if (!targets) {
       const near = nearIndex.get(nearKey(p.ref));
       p.bucket = "unlinked";
-      if (near) { p.status = "POSSIBLE_MATCH"; p.note = `схожий ID: ${near.join(", ")} — не зіставлено автоматично`; }
-      else { p.status = "UNKNOWN_ORDER"; p.note = "замовлення з таким ID у файлі немає"; }
+      if (near) {
+        p.status = "POSSIBLE_MATCH"; p.note = `схожий ID: ${near.join(", ")} — не зіставлено; ці замовлення позначено для перевірки`;
+        for (const id of near) push(potential, id, p.line);
+      } else { p.status = "UNKNOWN_ORDER"; p.note = "замовлення з таким ID у файлі немає"; }
       continue;
     }
     if (targets.length > 1) { p.status = "AMBIGUOUS_ORDER"; p.bucket = "unlinked"; p.note = `ID замовлення повторюється ${targets.length} рази`; continue; }
@@ -280,31 +311,35 @@ export function reconcile(ordersText, paymentsText, options = {}) {
     const notes = [];
     if (p.issues.length) notes.push(`пошкоджений рядок: ${p.issues.join(", ")}`);
     if (dupPid > 1) notes.push(`ID платежу повторюється ${dupPid} рази`);
-    if (dupSig > 1) notes.push(`${dupSig} однакових рядки без ID платежу — повтор чи окремі оплати, невідомо`);
+    if (rep) notes.push(`можливий повтор: ${rep.length} рядки (${rep.map(x => x.line).join(", ")}) з однаковими посиланням, сумою, валютою й напрямом, не в усіх є ID платежу`);
     const ccyMismatch = p.currency && p.currency !== o.currency;
     if (ccyMismatch) notes.push(`замовлення в ${o.currency}, оплата в ${p.currency}; без конвертації`);
-    if (!p._typeKnown) notes.push(`невідомий тип операції «${p._type}»`);
+    if (p._conflict) notes.push(`суперечність: ${p._conflict}`);
+    if (p._typeKind === "unknown") notes.push(`невідомий тип операції «${p._type}»`);
     if (p._settle === "failed") notes.push(`статус «${p._status}»`);
     if (p._settle === "pending") notes.push(`статус «${p._status}» — операція не завершена`);
     if (p._settle === "unknown") notes.push(p._status ? `невідомий статус «${p._status}»` : "статус порожній — без підтвердженої політики джерела не вважається оплатою");
     if (notes.length) {
       p.bucket = "uncertain"; p.note = notes.join("; ");
-      p.status = p.issues.length ? "REVIEW_INVALID_ROW" : dupPid > 1 ? "REVIEW_DUPLICATE_ID" : dupSig > 1 ? "REVIEW_POSSIBLE_REPEAT"
-        : ccyMismatch ? "CURRENCY_MISMATCH" : !p._typeKnown ? "REVIEW_UNKNOWN_TYPE" : p._settle === "pending" ? "REVIEW_PENDING" : "REVIEW_STATUS_UNKNOWN";
+      p.status = p.issues.length ? "REVIEW_INVALID_ROW" : dupPid > 1 ? "REVIEW_DUPLICATE_ID" : rep ? "REVIEW_POSSIBLE_REPEAT"
+        : ccyMismatch ? "CURRENCY_MISMATCH" : p._conflict ? "REVIEW_CONFLICT" : p._typeKind === "unknown" ? "REVIEW_UNKNOWN_TYPE"
+        : p._settle === "pending" ? "REVIEW_PENDING" : "REVIEW_STATUS_UNKNOWN";
       continue;
     }
     p.status = "MATCHED"; p.bucket = "counted";
   }
 
-  // ---- Orders: the final status is given only when nothing linked to the order is uncertain ----
+  // ---- Orders: arithmetic status (basis, counted rows only) and certainty are separate ----
+  // certainty: REVIEW (something linked or possibly linked is uncertain) | LIMITED (register has unattributed rows
+  // in this currency or of unknown currency) | WITHIN_FILES (nothing known that could change the arithmetic, within these files).
   const byRef = new Map();
-  for (const p of payments) if (p.ref) push(byRef, p.ref, p);
+  for (const p of payments) if (p.ref && p.bucket !== "unlinked") push(byRef, p.ref, p);
   const orderResults = [];
   for (const [id, list] of ordersById) {
     const ps = byRef.get(id) || [];
     if (list.length > 1) {
       const note = `ID повторюється в рядках ${list.map(x => x.line).join(", ")}${list.some(x => !x.valid) ? " (серед них пошкоджені)" : ""}`;
-      for (const o of list) if (o.valid) orderResults.push(mkOrder(o, "AMBIGUOUS_ORDER_ID", null, [note]));
+      for (const o of list) if (o.valid) orderResults.push(mkOrder(o, "AMBIGUOUS_ORDER_ID", null, "REVIEW", [note]));
       continue;
     }
     const o = list[0];
@@ -316,11 +351,16 @@ export function reconcile(ordersText, paymentsText, options = {}) {
     const basis = net < 0n ? "NEGATIVE_NET" : counted.length === 0 ? "NO_PAYMENT" : net === 0n && o.due > 0n ? (refunded > 0n ? "FULLY_RETURNED" : "NO_PAYMENT")
       : net === o.due ? "EXACT" : net < o.due ? "PARTIAL" : "OVERPAID";
     const reasons = [...new Set(uncertain.map(p => STATUS_UA[p.status]))];
+    const pot = potential.get(id) || [];
+    if (pot.length) reasons.push(`можливо, стосуються оплати з рядків ${pot.join(", ")} (схожий ID)`);
+    const limited = register.limitedAll || register.limitedCurrencies.has(o.currency);
+    const certainty = reasons.length ? "REVIEW" : limited ? "LIMITED" : "WITHIN_FILES";
     const notes = [];
     if (reasons.length) notes.push(`потрібна перевірка: ${reasons.join(", ")}`);
+    if (limited) notes.push("у реєстрі оплат є рядки без прив’язки — висновок обмежений");
     if (ps.some(p => p.bucket === "excluded")) notes.push("є неуспішні операції (не враховано)");
     if (o.defaulted) notes.push("валюту замовлення підставлено за вашим вибором");
-    orderResults.push(mkOrder(o, reasons.length ? "REVIEW" : basis, basis, notes, counted, uncertain, paid, refunded));
+    orderResults.push(mkOrder(o, certainty === "REVIEW" ? "REVIEW" : basis, basis, certainty, notes, counted, uncertain, paid, refunded));
   }
   orderResults.sort((a, b) => a.line - b.line);
 
@@ -342,23 +382,36 @@ export function reconcile(ordersText, paymentsText, options = {}) {
   return {
     engine: ENGINE_VERSION,
     disclaimer: "Технічне зіставлення двох файлів. Не є бухгалтерським, податковим чи юридичним висновком і не доводить фактичного надходження коштів. Реєстр оплат може бути неповним.",
-    policy: { emptyStatus: emptyStatusSettled ? "settled" : "unknown", defaultCurrency: defCcy ? defCcy.value : null },
+    policy: { emptyStatus: emptyStatusSettled ? "settled" : "unknown", negativeAmount: negativeAsRefund ? "refund-if-untyped" : "review", defaultCurrency: defCcy ? defCcy.value : null },
+    semantics: SEMANTICS_UA(emptyStatusSettled, negativeAsRefund),
+    register: { limited: register.limitingLines.length > 0, limitingLines: register.limitingLines, limitedCurrencies: [...register.limitedCurrencies], limitedAll: register.limitedAll },
     columns: { orders: om, payments: pm, ordersHeader: oHead, paymentsHeader: pHead },
     delimiters: { orders: oCsv.delimiter, payments: pCsv.delimiter },
     orders: orderResults, payments, rowErrors,
     totals: Object.values(totals),
     summary: { orderRows: oRows.length, paymentRows: pRows.length, orderStatus: count(orderResults, "status"), paymentStatus: count(payments, "status"),
       bucketCount: count(payments, "bucket"), rowErrors: rowErrors.length, unknownAmountRows,
-      final: orderResults.filter(o => !["REVIEW", "AMBIGUOUS_ORDER_ID", "NEGATIVE_NET"].includes(o.status)).length },
+      final: orderResults.filter(o => o.certainty === "WITHIN_FILES" && o.status !== "NEGATIVE_NET").length,
+      limited: orderResults.filter(o => o.certainty === "LIMITED").length,
+      review: orderResults.filter(o => o.certainty === "REVIEW").length },
   };
 }
 
-function mkOrder(o, status, basis, notes, counted = [], uncertain = [], paid = 0n, refunded = 0n) {
+export const SEMANTICS_UA = (emptyStatusSettled, negativeAsRefund) => [
+  "Тип «повернення/refund»: повернення; сума — величина (знак «+» чи «−» однаково означає повернення коштів).",
+  "Тип «оплата/payment»: оплата; від’ємна сума — суперечність, рядок на перевірці.",
+  negativeAsRefund ? "Порожній тип: «+» — оплата, «−» — повернення (ви підтвердили цю політику джерела)." : "Порожній тип: «+» — оплата, «−» — суперечність, рядок на перевірці (політику не підтверджено).",
+  emptyStatusSettled ? "Порожній статус: успішна операція (ви підтвердили цю політику джерела)." : "Порожній статус: невідомо, сума не вважається надходженням.",
+  "Можливі повтори: однакові посилання, валюта, сума в мінорних одиницях і напрям, якщо хоча б в одному рядку немає ID платежу.",
+  "Рівень визначеності: «у межах файлів» — у файлах немає нічого, що могло б змінити арифметику; «обмежено» — у реєстрі є рядки без прив’язки в цій валюті; «перевірка» — є сумнівні або можливо пов’язані рядки.",
+];
+
+function mkOrder(o, status, basis, certainty, notes, counted = [], uncertain = [], paid = 0n, refunded = 0n) {
   const net = paid - refunded;
   const same = uncertain.filter(p => p.amount !== null && p.currency === o.currency);
   return { line: o.line, id: o.id, currency: o.currency, due: o.due, paid, refunded, net, diff: net - o.due,
     uncertain: same.reduce((s, p) => s + p.amount, 0n), uncertainOther: uncertain.length - same.length,
-    status, basis, countedLines: counted.map(p => p.line), uncertainLines: uncertain.map(p => p.line), note: notes.join("; ") };
+    status, basis, certainty, countedLines: counted.map(p => p.line), uncertainLines: uncertain.map(p => p.line), note: notes.join("; ") };
 }
 
 // ---------- Report export (CSV-injection safe) ----------
@@ -386,24 +439,27 @@ export const STATUS_UA = {
   MATCHED: "враховано", UNKNOWN_ORDER: "замовлення не знайдено", POSSIBLE_MATCH: "схожий ID, не зіставлено", AMBIGUOUS_ORDER: "ID замовлення неоднозначний",
   CURRENCY_MISMATCH: "інша валюта", NO_REFERENCE: "немає посилання", NOT_SETTLED: "неуспішна операція", ORDER_ROW_INVALID: "рядок замовлення пошкоджений",
   REVIEW_INVALID_ROW: "пошкоджений рядок оплати", REVIEW_DUPLICATE_ID: "повтор ID платежу", REVIEW_POSSIBLE_REPEAT: "можливий повтор без ID",
-  REVIEW_UNKNOWN_TYPE: "невідомий тип операції", REVIEW_PENDING: "незавершена операція", REVIEW_STATUS_UNKNOWN: "статус невідомий",
+  REVIEW_UNKNOWN_TYPE: "невідомий тип операції", REVIEW_CONFLICT: "суперечність типу, знака чи статусу", UNATTRIBUTED_ROW: "пошкоджений рядок без прив’язки", REVIEW_PENDING: "незавершена операція", REVIEW_STATUS_UNKNOWN: "статус невідомий",
 };
+export const CERTAINTY_UA = { WITHIN_FILES: "у межах файлів", LIMITED: "обмежено реєстром", REVIEW: "потрібна перевірка" };
 export const BUCKET_UA = { counted: "враховано", uncertain: "невизначено", excluded: "виключено", unlinked: "не прив'язано" };
 
 export function ordersReportCSV(res, opts) {
   const eo = exportOpts(opts);
-  const rows = [["order_line", "order_id", "currency", "due", "counted_paid", "counted_refunded", "counted_net", "difference_counted", "uncertain_net", "uncertain_rows_other", "status", "status_ua", "status_by_counted_rows_only", "counted_payment_lines", "uncertain_payment_lines", "note"]];
-  for (const o of res.orders) rows.push([new Num(o.line), o.id, o.currency, money(o.due, o.currency, eo), money(o.paid, o.currency, eo), money(o.refunded, o.currency, eo), money(o.net, o.currency, eo), money(o.diff, o.currency, eo), money(o.uncertain, o.currency, eo), new Num(o.uncertainOther), o.status, STATUS_UA[o.status], o.basis ? STATUS_UA[o.basis] : "", o.countedLines.join(" "), o.uncertainLines.join(" "), o.note]);
-  for (const e of res.rowErrors.filter(e => e.file === "orders")) rows.push([new Num(e.line), e.id, "", "", "", "", "", "", "", "", "ROW_ERROR", e.issues.join(" "), "", "", "", "рядок не оброблено"]);
+  const rows = [["order_line", "order_id", "currency", "due", "counted_paid", "counted_refunded", "counted_net", "difference_counted", "uncertain_net", "uncertain_rows_other", "status", "status_ua", "certainty", "status_by_counted_rows_only", "counted_payment_lines", "uncertain_payment_lines", "note"]];
+  for (const o of res.orders) rows.push([new Num(o.line), o.id, o.currency, money(o.due, o.currency, eo), money(o.paid, o.currency, eo), money(o.refunded, o.currency, eo), money(o.net, o.currency, eo), money(o.diff, o.currency, eo), money(o.uncertain, o.currency, eo), new Num(o.uncertainOther), o.status, STATUS_UA[o.status], CERTAINTY_UA[o.certainty], o.basis ? STATUS_UA[o.basis] : "", o.countedLines.join(" "), o.uncertainLines.join(" "), o.note]);
+  for (const e of res.rowErrors.filter(e => e.file === "orders")) rows.push([new Num(e.line), e.id, "", "", "", "", "", "", "", "", "ROW_ERROR", e.issues.join(" "), "", "", "", "", "рядок не оброблено"]);
   rows.push([]); rows.push(["", res.disclaimer]);
-  rows.push(["", `Порожній статус оплати: ${res.policy.emptyStatus === "settled" ? "успішна операція (за вашим підтвердженням політики джерела)" : "невідомо"}`]);
+  if (res.register.limited) rows.push(["", `Реєстр оплат обмежує висновки: рядки без прив’язки ${res.register.limitingLines.join(", ")}`]);
+  for (const line of res.semantics) rows.push(["", line]);
   return toCSV(rows, eo.delimiter);
 }
 
 export function paymentsReportCSV(res, opts) {
   const eo = exportOpts(opts);
-  const rows = [["payment_line", "payment_id", "order_ref", "currency", "amount", "kind", "bucket", "status", "status_ua", "note"]];
-  for (const p of res.payments) rows.push([new Num(p.line), p.payment_id, p.ref, p.currency, p.amount === null || !p.currency ? "" : money(p.amount, p.currency, eo), p.amount === null ? "" : p.isRefund ? "refund" : "payment", BUCKET_UA[p.bucket], p.status, STATUS_UA[p.status], p.note]);
+  const rows = [["payment_line", "payment_id", "order_ref", "currency", "amount", "direction", "bucket", "status", "status_ua", "note"]];
+  for (const p of res.payments) rows.push([new Num(p.line), p.payment_id, p.ref, p.currency, p.amount === null || !p.currency ? "" : money(p.amount, p.currency, eo), p.direction || "unresolved", BUCKET_UA[p.bucket], p.status, STATUS_UA[p.status], p.note]);
   rows.push([]); rows.push(["", res.disclaimer]);
+  for (const line of res.semantics) rows.push(["", line]);
   return toCSV(rows, eo.delimiter);
 }

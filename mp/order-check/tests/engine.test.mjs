@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { reconcile, parseAmount, parseCSV, parseCurrency, safeCell, Num, ordersReportCSV, paymentsReportCSV, formatMinor, LIMITS, CsvError } from "../engine.js";
+import { createHash } from "node:crypto";
 
 const O = rows => "order_id;amount;currency\n" + rows.join("\n");
 const P = rows => "payment_id;order_id;amount;currency;type;status\n" + rows.join("\n");
@@ -41,7 +42,8 @@ test("T002-05 unknown order -> separate unlinked list", () => {
 test("T002-06 leading zeros are significant; flagged as possible match, never auto-matched", () => {
   const r = reconcile(O(["00123;50,00;UAH"]), P(["p1;123;50,00;UAH;;"]), SETTLED);
   assert.equal(pay(r, "p1")[0].status, "POSSIBLE_MATCH");
-  assert.equal(ord(r, "00123").status, "NO_PAYMENT");
+  // R3 CHANGE: was NO_PAYMENT. The similar-ID payment is still not matched (basis NO_PAYMENT, paid 0), but the order is flagged REVIEW.
+  assert.equal(ord(r, "00123").status, "REVIEW"); assert.equal(ord(r, "00123").basis, "NO_PAYMENT"); assert.equal(ord(r, "00123").paid, 0n);
 });
 test("T002-07 repeated order id -> ambiguous, no money assigned", () => {
   const r = reconcile(O(["A;10,00;UAH", "A;10,00;UAH"]), P(["p1;A;10,00;UAH;;"]), SETTLED);
@@ -175,9 +177,15 @@ test("demo files: expected statuses; exports are BOM + ';' and injection-safe", 
   const r = reconcile(readFileSync(dir + "orders.csv", "utf8"), readFileSync(dir + "payments.csv", "utf8"));
   const st = id => ord(r, id)?.status;
   // R2 CHANGE: ORD-1001 -> REVIEW (P-20 has an unreadable amount for it), ORD-1003 -> REVIEW (duplicated P-17), ORD-1007 -> REVIEW (other currency).
+  // R3 CHANGE: ORD-1009 -> REVIEW (P-11 is typed "оплата" with a negative amount: conflict, no longer an implicit refund).
+  // R3 CHANGE: 00123 -> REVIEW (P-13 references "123", a similar ID; still not matched).
+  // R3 CHANGE: P-15 has no order reference (UAH), so every UAH order that is not REVIEW is LIMITED, not WITHIN_FILES.
   assert.deepEqual(
     ["ORD-1001", "ORD-1002", "ORD-1003", "ORD-1004", "ORD-1005", "ORD-1006", "ORD-1007", "ORD-1008", "ORD-1009", "00123", "ORD-1014", "ORD-1016"].map(st),
-    ["REVIEW", "EXACT", "REVIEW", "OVERPAID", "NO_PAYMENT", "EXACT", "REVIEW", "FULLY_RETURNED", "PARTIAL", "NO_PAYMENT", "EXACT", "EXACT"]);
+    ["REVIEW", "EXACT", "REVIEW", "OVERPAID", "NO_PAYMENT", "EXACT", "REVIEW", "FULLY_RETURNED", "REVIEW", "REVIEW", "EXACT", "EXACT"]);
+  assert.equal(ord(r, "ORD-1009").basis, "EXACT"); assert.equal(pay(r, "P-11")[0].status, "REVIEW_CONFLICT");
+  assert.equal(ord(r, "ORD-1002").certainty, "LIMITED"); assert.equal(ord(r, "ORD-1006").certainty, "WITHIN_FILES");
+  assert.deepEqual(r.register.limitedCurrencies, ["UAH"]);
   assert.equal(ord(r, "ORD-1001").basis, "EXACT"); assert.equal(ord(r, "ORD-1003").basis, "PARTIAL");
   assert.equal(st('=HYPERLINK("http://example.invalid","click")'), "EXACT");
   assert.equal(r.orders.filter(o => o.id === "ORD-1010").length, 2);
@@ -190,6 +198,7 @@ test("demo files: expected statuses; exports are BOM + ';' and injection-safe", 
   }
   assert.ok(oc.includes("'=HYPERLINK"));
   assert.ok(oc.includes("Не є бухгалтерським"));
+  assert.ok(oc.includes("Порожній тип") && pc.includes("Порожній статус")); // R3: semantics written into both reports
 });
 test("inputs are not mutated and engine has no network/DOM references", () => {
   const src = readFileSync(fileURLToPath(new URL("../engine.js", import.meta.url)), "utf8");
@@ -300,4 +309,147 @@ test("R2-13 50 000 x 50 000 rows within limits: time and heap (single run)", () 
   const ms = performance.now() - t0, h1 = process.memoryUsage().heapUsed;
   assert.equal(r.orders.length, LIMITS.maxRows); assert.ok(r.totals.every(t => t.rowsBalanceOk));
   console.log(`# R2-13: ${ms.toFixed(0)} ms, heap delta ~${((h1 - h0) / 1e6).toFixed(0)} MB, input ${((ot.length + pt.length) / 1e6).toFixed(1)} M chars (one run, Node, not a phone)`);
+});
+
+// ---------- R3: the five independent counterexamples (YUVI-MP-003-R3, run on bdafb45) ----------
+const R3O = "order_id;amount;currency\nA;100;UAH";
+const R3P = rows => "payment_id;order_id;amount;currency;type;status\n" + rows.join("\n");
+const R3 = [
+  ["R3-CE1 two rows without ID written 50 and 50,00", [";A;50;UAH;payment;paid", ";A;50,00;UAH;payment;paid"], "REVIEW", "REVIEW", ["REVIEW_POSSIBLE_REPEAT", "REVIEW_POSSIBLE_REPEAT"]],
+  ["R3-CE2 same payment with and without ID", ["P1;A;50;UAH;payment;paid", ";A;50;UAH;payment;paid"], "REVIEW", "REVIEW", ["REVIEW_POSSIBLE_REPEAT", "REVIEW_POSSIBLE_REPEAT"]],
+  ["R3-CE3 refund without order ID limits the register", ["P1;A;100;UAH;payment;paid", "P2;;100;UAH;refund;paid"], "EXACT", "LIMITED", ["MATCHED", "NO_REFERENCE"]],
+  ["R3-CE4 refund with a similar order ID marks A for review", ["P1;A;100;UAH;payment;paid", "P2;a;100;UAH;refund;paid"], "REVIEW", "REVIEW", ["MATCHED", "POSSIBLE_MATCH"]],
+  ["R3-CE5 explicit payment with a negative amount is a conflict", ["P1;A;100;UAH;payment;paid", "P2;A;-100;UAH;payment;paid"], "REVIEW", "REVIEW", ["MATCHED", "REVIEW_CONFLICT"]],
+];
+for (const [name, rows, status, certainty, pays] of R3) test(name, () => {
+  const r = reconcile(R3O, R3P(rows));
+  assert.equal(r.orders[0].status, status); assert.equal(r.orders[0].certainty, certainty);
+  assert.deepEqual(r.payments.map(p => p.status), pays);
+  assert.equal(r.summary.final, 0, "no final conclusion in any of the five cases");
+});
+
+// ---------- R3: class-level regressions ----------
+test("R3-01 repeats by canonical value: every equivalent spelling of 50 UAH is the same amount", () => {
+  for (const [x, y] of [["50", "50,00"], ["50", "50.00"], ["+50", "50,0"], ["50,00", "(−50)".replace("(−50)", "50")], ["0050", "50"], ["1 500,00", "1500"], ["1,500.00", "1500"]]) {
+    const r = reconcile("order_id;amount;currency\nA;10000;UAH", R3P([`;A;${x};UAH;;ok`, `;A;${y};UAH;;ok`]));
+    assert.ok(r.payments.every(p => p.status === "REVIEW_POSSIBLE_REPEAT"), `${x} vs ${y}`);
+  }
+});
+test("R3-02 two different real payment IDs with the same amount are two payments", () => {
+  const r = reconcile(R3O, R3P(["P1;A;50;UAH;payment;paid", "P2;A;50;UAH;payment;paid"]));
+  assert.equal(r.orders[0].status, "EXACT"); assert.equal(r.orders[0].certainty, "WITHIN_FILES");
+});
+test("R3-03 mixed group: two IDs plus one row without ID -> all three in review, none dropped", () => {
+  const r = reconcile(R3O, R3P(["P1;A;50;UAH;;ok", "P2;A;50;UAH;;ok", ";A;50;UAH;;ok"]));
+  assert.equal(r.payments.length, 3); assert.ok(r.payments.every(p => p.status === "REVIEW_POSSIBLE_REPEAT"));
+  assert.equal(r.orders[0].uncertain, 15000n);
+});
+test("R3-04 different direction or currency or reference is not a repeat", () => {
+  const r = reconcile("order_id;amount;currency\nA;100;UAH\nB;100;UAH", R3P([";A;50;UAH;payment;ok", ";A;50;UAH;refund;ok", ";B;50;UAH;payment;ok"]));
+  assert.ok(r.payments.every(p => p.status === "MATCHED"));
+});
+test("R3-05 a similar ID flags only the similar order, not the whole register", () => {
+  const r = reconcile("order_id;amount;currency\nA;100;UAH\nB;100;UAH", R3P(["P1;A;100;UAH;;ok", "P2;B;100;UAH;;ok", "P3;a;5;UAH;;ok"]));
+  assert.equal(ord(r, "A").certainty, "REVIEW"); assert.equal(ord(r, "B").certainty, "WITHIN_FILES");
+  assert.equal(ord(r, "A").basis, "EXACT"); assert.equal(ord(r, "A").paid, 10000n); // never auto-matched
+});
+test("R3-06 unattributed rows limit only the same currency; unknown currency limits all", () => {
+  const o = "order_id;amount;currency\nA;100;UAH\nE;10;EUR";
+  const r1 = reconcile(o, R3P(["P1;A;100;UAH;;ok", "P2;E;10;EUR;;ok", "P3;;7;EUR;;ok"]));
+  assert.equal(ord(r1, "A").certainty, "WITHIN_FILES"); assert.equal(ord(r1, "E").certainty, "LIMITED");
+  const r2 = reconcile(o, R3P(["P1;A;100;UAH;;ok", "P2;E;10;EUR;;ok", "P3;;7;$;;ok"]));
+  assert.equal(ord(r2, "A").certainty, "LIMITED"); assert.equal(ord(r2, "E").certainty, "LIMITED"); assert.ok(r2.register.limitedAll);
+  const r3 = reconcile(o, R3P(["P1;A;100;UAH;;ok", "P2;E;10;EUR;;ok", "P3;E;7;EUR;;ok;extra"]));
+  assert.equal(r3.payments[2].status, "UNATTRIBUTED_ROW"); assert.equal(ord(r3, "E").certainty, "LIMITED"); assert.equal(ord(r3, "E").paid, 1000n);
+});
+test("R3-07 direction semantics: type, sign, status and source policy", () => {
+  const one = (row, opt) => reconcile(R3O, R3P(["P1;A;100;UAH;;ok", row]), opt).payments[1];
+  assert.equal(one("P2;A;-10;UAH;payment;ok").status, "REVIEW_CONFLICT");
+  assert.equal(one("P2;A;-10;UAH;;ok").status, "REVIEW_CONFLICT");
+  assert.equal(one("P2;A;-10;UAH;;ok", { negativeAmount: "refund-if-untyped" }).status, "MATCHED");
+  assert.equal(one("P2;A;-10;UAH;payment;ok", { negativeAmount: "refund-if-untyped" }).status, "REVIEW_CONFLICT"); // explicit type wins over policy
+  assert.equal(one("P2;A;10;UAH;refund;ok").direction, "refund");
+  assert.equal(one("P2;A;-10;UAH;refund;ok").amount, -1000n);
+  assert.equal(one("P2;A;10;UAH;payment;refunded").status, "REVIEW_CONFLICT");
+  assert.equal(one("P2;A;10;UAH;refund;refunded").status, "MATCHED");
+  assert.equal(one("P2;A;0;UAH;payment;ok").status, "REVIEW_CONFLICT");
+  const r = reconcile(R3O, R3P(["P1;A;100;UAH;;ok"]), { negativeAmount: "refund-if-untyped", emptyStatus: "settled" });
+  assert.equal(r.policy.negativeAmount, "refund-if-untyped");
+  assert.ok(ordersReportCSV(r).includes("ви підтвердили цю політику джерела"));
+});
+
+// ---------- R3: invariants over generated data (seeded, reproducible) ----------
+function rng(seed) { let x = seed >>> 0 || 1; return () => ((x ^= x << 13, x ^= x >>> 17, x ^= x << 5) >>> 0) / 4294967296; }
+const pick = (rnd, a) => a[Math.floor(rnd() * a.length)];
+function spell(rnd, minor) { // equivalent spellings of the same UAH amount
+  const neg = minor < 0, v = neg ? -minor : minor, i = Math.floor(v / 100), f = String(v % 100).padStart(2, "0");
+  const plain = [`${i},${f}`, `${i}.${f}`, f === "00" ? `${i}` : `${i},${f}`, f.endsWith("0") ? `${i},${f[0]}` : `${i},${f}`];
+  if (i >= 1000) plain.push(`${Math.floor(i / 1000)} ${String(i % 1000).padStart(3, "0")},${f}`);
+  const s = pick(rnd, plain);
+  return neg ? pick(rnd, ["-" + s, "(" + s + ")"]) : pick(rnd, [s, "+" + s]);
+}
+function gen(seed) {
+  const rnd = rng(seed), nO = 1 + Math.floor(rnd() * 12), ids = Array.from({ length: nO }, (_, i) => `O-${i}`);
+  const oRows = ids.map(id => ({ id: rnd() < 0.08 ? ids[0] : id, minor: Math.floor(rnd() * 5000) * 10, ccy: rnd() < 0.8 ? "UAH" : "EUR", bad: rnd() < 0.05 }));
+  const pRows = [];
+  const nP = Math.floor(rnd() * 25);
+  for (let k = 0; k < nP; k++) {
+    const target = pick(rnd, oRows);
+    const refKind = rnd();
+    const ref = refKind < 0.75 ? target.id : refKind < 0.83 ? "" : refKind < 0.9 ? target.id.toLowerCase() : "ZZ-" + k;
+    const minor = pick(rnd, [target.minor, Math.floor(target.minor / 2), 500, -500, 0, 12345]);
+    pRows.push({ pid: rnd() < 0.3 ? "" : rnd() < 0.1 ? "DUP" : `P${k}`, ref, minor, ccy: rnd() < 0.9 ? target.ccy : pick(rnd, ["EUR", "UAH", "", "XYZ"]),
+      type: pick(rnd, ["", "", "payment", "оплата", "refund", "повернення", "bonus"]), status: pick(rnd, ["ok", "ok", "paid", "", "pending", "failed", "refunded", "??"]), bad: rnd() < 0.04 });
+  }
+  return { oRows, pRows };
+}
+function render(d, fmtSeed, order) {
+  const rnd = rng(fmtSeed);
+  const os = d.oRows.map(o => `${o.id};${o.bad ? "1,2,3" : spell(rnd, o.minor)};${o.ccy}`);
+  const ps = d.pRows.map(p => `${p.pid};${p.ref};${p.bad ? "12 34" : spell(rnd, p.minor)};${p.ccy};${p.type};${p.status}`);
+  const perm = (a, s) => { if (!s) return a; const r2 = rng(s), b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(r2() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
+  return ["order_id;amount;currency\n" + perm(os, order).join("\n"), "payment_id;order_id;amount;currency;type;status\n" + perm(ps, order && order + 1).join("\n")];
+}
+const proj = r => JSON.stringify({
+  o: r.orders.map(o => [o.id, o.status, o.basis, o.certainty, String(o.net), String(o.uncertain), o.uncertainOther]).sort(),
+  p: r.payments.map(p => [p.payment_id, p.ref, p.currency, String(p.amount), p.direction, p.status, p.bucket]).map(String).sort(),
+  t: r.totals.map(t => [t.currency, ...["ordersDue", "rowsPlus", "rowsMinus", "counted", "uncertain", "excluded", "unlinked"].map(k => String(t[k]))]).sort(),
+});
+const SEEDS = Array.from({ length: 400 }, (_, i) => 1000 + i * 7919);
+test("R3-INV coverage, exclusivity, per-currency conservation, order independence, format equivalence (400 seeded datasets)", () => {
+  const BUCKETS = new Set(["counted", "uncertain", "excluded", "unlinked"]);
+  const digest = createHash("sha256");
+  for (const seed of SEEDS) {
+    const d = gen(seed);
+    for (const opt of [{}, { emptyStatus: "settled", negativeAmount: "refund-if-untyped" }]) {
+      const [ot, pt] = render(d, seed, 0), r = reconcile(ot, pt, opt);
+      // coverage: every payment row exactly once; every order row either in results or in row errors
+      assert.equal(r.payments.length, d.pRows.length);
+      assert.deepEqual(r.payments.map(p => p.line), d.pRows.map((_, i) => i + 2));
+      const oLines = new Set([...r.orders.map(o => o.line), ...r.rowErrors.filter(e => e.file === "orders").map(e => e.line)]);
+      for (let i = 0; i < d.oRows.length; i++) assert.ok(oLines.has(i + 2), `order line ${i + 2} lost (seed ${seed})`);
+      // exclusivity: exactly one bucket per payment row
+      for (const p of r.payments) assert.ok(BUCKETS.has(p.bucket), `bucket ${p.bucket}`);
+      // conservation, per currency, of all readable rows
+      for (const t of r.totals) assert.ok(t.rowsBalanceOk, `balance ${t.currency} seed ${seed}`);
+      const byCcy = {};
+      for (const p of r.payments) if (p.amount !== null && p.currency) byCcy[p.currency] = (byCcy[p.currency] || 0n) + p.amount;
+      for (const t of r.totals) assert.equal(t.counted + t.uncertain + t.excluded + t.unlinked, byCcy[t.currency] || 0n);
+      // safety: a WITHIN_FILES order has no uncertain or possibly-linked rows, and no unattributed rows in its currency
+      for (const o of r.orders.filter(o => o.certainty === "WITHIN_FILES")) {
+        assert.equal(o.uncertainLines.length, 0);
+        assert.ok(!r.register.limitedAll && !r.register.limitedCurrencies.includes(o.currency));
+        const nk = x => x.toLowerCase().replace(/[\s\-_#№]/g, "").replace(/^0+(?=.)/, "");
+        assert.ok(!r.payments.some(p => p.status === "POSSIBLE_MATCH" && nk(p.ref) === nk(o.id)), `similar-ID payment left ${o.id} final (seed ${seed})`);
+      }
+      // any possible repeat makes its order REVIEW
+      for (const p of r.payments.filter(p => p.status === "REVIEW_POSSIBLE_REPEAT")) assert.equal(ord(r, p.ref).certainty, "REVIEW");
+      // order independence and format equivalence: same projection under shuffling and other spellings
+      const base = proj(r);
+      assert.equal(proj(reconcile(...render(d, seed, seed + 3), opt)), base, `row order changed result (seed ${seed})`);
+      assert.equal(proj(reconcile(...render(d, seed + 11, 0), opt)), base, `amount spelling changed result (seed ${seed})`);
+      digest.update(base);
+    }
+  }
+  console.log(`# R3-INV: ${SEEDS.length} datasets x 2 policies x 3 variants, projection digest ${digest.digest("hex").slice(0, 16)}`);
 });

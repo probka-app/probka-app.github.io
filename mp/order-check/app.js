@@ -1,6 +1,6 @@
 // YUVI-MP-003 Order Check — UI (R2). Only DOM + local File API. All text goes in through textContent, never HTML strings.
 // Transactional state: any change to files, text, columns, currency or policy cancels the shown report and disables export.
-import { reconcile, parseCSV, checkHeader, detectColumns, ordersReportCSV, paymentsReportCSV, formatMinor, STATUS_UA, BUCKET_UA, ENGINE_VERSION, LIMITS } from "./engine.js";
+import { reconcile, parseCSV, checkHeader, detectColumns, ordersReportCSV, paymentsReportCSV, formatMinor, STATUS_UA, BUCKET_UA, CERTAINTY_UA, ENGINE_VERSION, LIMITS } from "./engine.js";
 import { DEMO_ORDERS, DEMO_PAYMENTS } from "./demo/demo.js";
 
 const $ = id => document.getElementById(id);
@@ -11,8 +11,7 @@ const OK = new Set(["EXACT", "MATCHED"]), WARN = new Set(["PARTIAL", "OVERPAID",
 const cls = s => (OK.has(s) ? "s-ok" : WARN.has(s) ? "s-warn" : "s-bad");
 const ORDER_FIELDS = [["order_id", "ID замовлення"], ["amount", "Сума"], ["currency", "Валюта"]];
 const PAY_FIELDS = [["payment_id", "ID платежу"], ["reference", "ID замовлення"], ["amount", "Сума"], ["currency", "Валюта"], ["type", "Тип (оплата/повернення)"], ["status", "Статус"], ["date", "Дата"]];
-const FINAL = o => !["REVIEW", "AMBIGUOUS_ORDER_ID", "NEGATIVE_NET"].includes(o.status);
-const attention = o => !FINAL(o) || o.status !== "EXACT";
+const attention = o => o.certainty !== "WITHIN_FILES" || o.status !== "EXACT";
 
 $("ver").textContent = ENGINE_VERSION;
 function showErr(msg) { $("err").textContent = msg || ""; $("err").hidden = !msg; }
@@ -48,8 +47,7 @@ for (const key of ["orders", "payments"]) $(key + "Text").addEventListener("inpu
   $(key + "File").value = "";
   invalidate(); state[key] = e.target.value; refreshMapping();
 });
-for (const id of ["defCcy", "emptyStatus"]) $(id).addEventListener("input", () => invalidate());
-$("emptyStatus").addEventListener("change", () => invalidate());
+for (const id of ["defCcy", "emptyStatus", "negativeAmount"]) { $(id).addEventListener("input", () => invalidate()); $(id).addEventListener("change", () => invalidate()); }
 $("demo").addEventListener("click", () => {
   state.readTok.orders++; state.readTok.payments++;
   $("ordersFile").value = ""; $("paymentsFile").value = "";
@@ -95,7 +93,7 @@ function run() {
   let res;
   try {
     res = reconcile(state.orders, state.payments, { ordersMap: readMap("ordersMap"), paymentsMap: readMap("paymentsMap"),
-      defaultCurrency: $("defCcy").value.trim() || undefined, emptyStatus: $("emptyStatus").value });
+      defaultCurrency: $("defCcy").value.trim() || undefined, emptyStatus: $("emptyStatus").value, negativeAmount: $("negativeAmount").value });
   } catch (e) { state.result = null; $("out").hidden = true; setExport(); showErr(e.message); return; }
   if (gen !== state.gen) return;
   state.result = res; state.resultGen = gen; state.shown = { orders: PAGE, pay: PAGE, err: PAGE };
@@ -119,11 +117,12 @@ const txt = t => el("span", { textContent: t });
 
 function render() {
   const r = state.result, s = r.summary;
-  const att = r.orders.filter(attention).length;
   $("summary").replaceChildren(
-    el("p", { textContent: `Замовлень з остаточним статусом за файлами: ${s.final} з ${r.orders.length}. Не збіглися або потребують перевірки: ${att}. Рядків з помилками: ${s.rowErrors}.` }),
+    el("p", { textContent: `Визначено в межах файлів: ${s.final} з ${r.orders.length} замовлень. Обмежено реєстром: ${s.limited}. Потрібна перевірка: ${s.review}. Рядків з помилками: ${s.rowErrors}.` }),
+    ...(r.register.limited ? [el("p", { className: "err", textContent: `Реєстр оплат має рядки без прив’язки (рядки ${r.register.limitingLines.join(", ")}): висновки для ${r.register.limitedAll ? "усіх замовлень" : "замовлень у " + r.register.limitedCurrencies.join(", ")} обмежені.` })] : []),
     el("p", { className: "muted", textContent: `Рядків: замовлення ${s.orderRows}, оплати ${s.paymentRows}. Оплати: враховано ${s.bucketCount.counted || 0}, невизначено ${s.bucketCount.uncertain || 0}, виключено ${s.bucketCount.excluded || 0}, не прив’язано ${s.bucketCount.unlinked || 0}${s.unknownAmountRows ? `, з невідомою сумою ${s.unknownAmountRows}` : ""}.` }),
-    el("p", { className: "note", textContent: `Порожній статус оплати: ${r.policy.emptyStatus === "settled" ? "ви підтвердили, що це успішна операція" : "вважається невідомим"}. ${r.disclaimer}` }),
+    el("p", { className: "note", textContent: r.disclaimer }),
+    el("details", {}, el("summary", { textContent: "Як читаються тип, знак і статус (діє для цього звіту)" }), el("ul", {}, ...r.semantics.map(t => el("li", { textContent: t })))),
     el("div", { className: "chips" }, ...Object.entries(s.orderStatus).map(([k, v]) => chip(k, v))),
     el("div", { className: "chips" }, ...Object.entries(s.paymentStatus).map(([k, v]) => chip(k, v))));
   const tbl = el("table");
@@ -141,9 +140,9 @@ function render() {
 function renderOrders() {
   const r = state.result;
   const list = state.filter === "all" ? r.orders : r.orders.filter(attention);
-  table($("ordersTbl"), "orders", ["Рядок", "ID", "Валюта", "До сплати", "Враховано нетто", "Повернено", "Різниця", "Невизначено", "Стан", "За врахованими рядками", "Примітка"],
+  table($("ordersTbl"), "orders", ["Рядок", "ID", "Валюта", "До сплати", "Враховано нетто", "Повернено", "Різниця", "Невизначено", "Стан", "Визначеність", "За врахованими рядками", "Примітка"],
     list.map(o => [o.line, o.id, o.currency, formatMinor(o.due, o.currency), formatMinor(o.net, o.currency), formatMinor(o.refunded, o.currency), formatMinor(o.diff, o.currency),
-      formatMinor(o.uncertain, o.currency) + (o.uncertainOther ? ` + ${o.uncertainOther} рядк. з невідомою сумою/валютою` : ""), chip(o.status), o.basis ? STATUS_UA[o.basis] : "", txt(o.note)]));
+      formatMinor(o.uncertain, o.currency) + (o.uncertainOther ? ` + ${o.uncertainOther} рядк. з невідомою сумою/валютою` : ""), chip(o.status), CERTAINTY_UA[o.certainty], o.basis ? STATUS_UA[o.basis] : "", txt(o.note)]));
 }
 for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => {
   if (!current()) return;
