@@ -81,7 +81,7 @@ const MEASURE = () => {
   P("choice/Yes -> approved locally", (await pg.locator("text=План погоджено").count()) === 1, {});
   // 3. start page
   await pg.goto(`${BASE}/preview/`); await pg.screenshot({ path: `${OUT}/start.png`, fullPage: true });
-  P("start/build.json shown", (await pg.content()).includes("059d708") || (await pg.content()).includes("commit"), {});
+  const bt = await pg.locator("#build").innerText(); P("start/build.json shown (exact HEAD)", /HEAD [0-9a-f]{40}/.test(bt), { build: bt });
   P("no external requests (ui)", ext.length === 0, { ext });
   P("no page errors (ui)", errs.filter(e => !/favicon/.test(e)).length === 0, { errs: errs.slice(0, 5) });
   fs.writeFileSync(`${OUT}/e2e_ui.jsonl`, log.map(x => JSON.stringify(x)).join("\n") + "\n");
