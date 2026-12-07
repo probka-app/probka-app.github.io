@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<title>Order Check — звірка замовлень і оплат (прототип)</title>
+<link rel="stylesheet" href="app.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <p class="badge">Прототип · синтетичні дані · обробка лише на вашому пристрої</p>
+    <h1>Order Check</h1>
+    <p class="lead">Зіставляє реєстр замовлень і реєстр оплат за ID замовлення, точною сумою й валютою. Показує часткові оплати, переплати, повернення, відсутні, неоднозначні й сумнівні записи. Якщо щось невизначене — замовлення отримує «потрібна перевірка», а не остаточний висновок.</p>
+    <p class="note">Це технічне зіставлення двох файлів, а не бухгалтерський, податковий чи юридичний висновок, і воно не доводить фактичного надходження коштів. Реєстр оплат може бути неповним. Файли нікуди не надсилаються й не змінюються.</p>
+  </header>
+
+  <section class="card">
+    <h2>1. Файли</h2>
+    <div class="grid2">
+      <div>
+        <label for="ordersFile"><b>Замовлення</b> (CSV: ID, сума, валюта)</label>
+        <input id="ordersFile" type="file" accept=".csv,.txt,text/csv">
+        <details><summary>або вставити текст</summary><textarea id="ordersText" rows="5" spellcheck="false"></textarea></details>
+      </div>
+      <div>
+        <label for="paymentsFile"><b>Оплати</b> (CSV: ID замовлення, сума, валюта; тип і статус — за бажанням)</label>
+        <input id="paymentsFile" type="file" accept=".csv,.txt,text/csv">
+        <details><summary>або вставити текст</summary><textarea id="paymentsText" rows="5" spellcheck="false"></textarea></details>
+      </div>
+    </div>
+    <p class="muted">Ліміт: до 5 МБ, 50 000 рядків і 200 колонок на файл.</p>
+    <p><button id="demo" type="button" class="ghost">Заповнити демо-даними</button></p>
+  </section>
+
+  <section class="card" id="mapCard" hidden>
+    <h2>2. Колонки</h2>
+    <p class="muted">Визначено автоматично за заголовками. Змініть, якщо щось не так.</p>
+    <div class="grid2"><div id="ordersMap"></div><div id="paymentsMap"></div></div>
+    <label for="defCcy">Валюта, якщо в рядку її немає (код ISO, напр. UAH; порожньо — такі рядки підуть у помилки)</label>
+    <input id="defCcy" maxlength="3" placeholder="напр. UAH" autocomplete="off" autocapitalize="characters">
+    <label for="emptyStatus">Що означає порожній статус оплати у вашому джерелі?</label>
+    <select id="emptyStatus">
+      <option value="unknown" selected>Невідомо — не вважати оплатою (рекомендовано)</option>
+      <option value="settled">Я підтверджую: у цьому джерелі порожній статус = успішна операція</option>
+    </select>
+    <label for="negativeAmount">Що означає від’ємна сума без типу операції?</label>
+    <select id="negativeAmount">
+      <option value="review" selected>Невідомо — на перевірку (рекомендовано)</option>
+      <option value="refund-if-untyped">Я підтверджую: у цьому джерелі «−» без типу = повернення</option>
+    </select>
+    <p class="muted">Рядок з типом «оплата» і від’ємною сумою завжди йде на перевірку, незалежно від цього вибору.</p>
+  </section>
+
+  <p><button id="run" type="button" class="primary" disabled>Звірити</button></p>
+  <p id="err" class="err" role="alert" hidden></p>
+  <p id="stale" class="muted" hidden>Дані змінилися — попередній звіт скасовано. Натисніть «Звірити».</p>
+
+  <section id="out" hidden>
+    <div class="card"><h2>Підсумок</h2><div id="summary"></div><div id="totals"></div></div>
+    <div class="card">
+      <h2>Замовлення</h2>
+      <div class="tabs" role="tablist">
+        <button type="button" data-f="review" class="on">Не збіглися або на перевірку</button>
+        <button type="button" data-f="all">Усі</button>
+      </div>
+      <div class="scroll"><table id="ordersTbl"></table></div>
+      <p><button type="button" class="ghost more" data-t="orders" hidden>Показати ще</button></p>
+    </div>
+    <div class="card"><h2>Оплати, не враховані автоматично</h2><p class="muted">Невизначені, виключені й неприв’язані рядки. Їхні суми не вважаються надходженнями.</p><div class="scroll"><table id="payTbl"></table></div><p><button type="button" class="ghost more" data-t="pay" hidden>Показати ще</button></p></div>
+    <div class="card"><h2>Рядки з помилками</h2><div class="scroll"><table id="errTbl"></table></div><p><button type="button" class="ghost more" data-t="err" hidden>Показати ще</button></p></div>
+    <div class="card">
+      <h2>Звіт</h2>
+      <p class="muted">CSV у UTF-8 з BOM, роздільник «;» (Excel українською). Текстові клітинки, що починаються з =, +, -, @, пробілу чи керівного символу, захищено апострофом; числами записано лише суми й номери рядків.</p>
+      <p class="row">
+        <button id="saveOrders" type="button" disabled>Зберегти звіт замовлень</button>
+        <button id="savePayments" type="button" disabled>Зберегти звіт оплат</button>
+        <button id="showText" type="button" class="ghost" disabled>Показати як текст</button>
+      </p>
+      <p id="saveNote" class="muted" hidden></p>
+      <textarea id="reportText" rows="10" readonly hidden spellcheck="false"></textarea>
+    </div>
+  </section>
+  <footer class="muted">YUVI-MP-003 · engine <span id="ver"></span> · без AI, без мережі, без збереження даних</footer>
+</main>
+</body>
+</html>
