@@ -67,3 +67,6 @@ select { max-width: 100%; text-overflow: ellipsis; }
 .banner.ok { color: var(--down); }
 .banner.warn { color: #111; background: var(--warn); border-color: var(--warn); font-weight: 600; }
 button:disabled { opacity: .45; cursor: not-allowed; }
+label.check { align-items: flex-start; flex-wrap: nowrap; }
+label.check input { width: 24px; height: 24px; min-width: 24px; margin: 0; accent-color: var(--accent); }
+.s-uncertain { color: var(--warn); }

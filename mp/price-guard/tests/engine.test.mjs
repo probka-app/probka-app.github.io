@@ -4,13 +4,14 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { parseCSV, parsePrice, guessColumns, compare, toReportCSV, safeText, looseKey, detectDelimiter, LIMITS } from '../engine.js';
+const UAH = { currencyConfirmed: true };
 import { DEMO_OLD, DEMO_NEW } from '../demo/demo-data.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const file = (f) => readFileSync(join(here, '..', f), 'utf8');
 const run = (a, b, opts) => {
   const A = parseCSV(a), B = parseCSV(b);
-  return compare(A, B, { old: guessColumns(A.headers), new: guessColumns(B.headers) }, opts);
+  return compare(A, B, { old: guessColumns(A.headers), new: guessColumns(B.headers) }, { ...UAH, ...(opts || {}) });
 };
 const bySku = (res, sku) => res.rows.find((r) => r.sku === sku);
 
@@ -77,7 +78,7 @@ test('parseCSV: fatal files block comparison', () => {
   assert.match(parseCSV('sku\nA\nB\n').fatal, /одну колонку/);
   const uq = parseCSV('sku;name;price\nA;"open quote;1\nB;x;2\n');
   assert.match(uq.fatal, /Незакрита лапка в рядку 2/);
-  assert.throws(() => compare(uq, parseCSV('sku;price\nA;1\n'), { old: { sku: 0, price: 2, name: -1 }, new: { sku: 0, price: 1, name: -1 } }), /Незакрита лапка/);
+  assert.throws(() => compare(uq, parseCSV('sku;price\nA;1\n'), { old: { sku: 0, price: 2, name: -1 }, new: { sku: 0, price: 1, name: -1 } }, UAH), /Незакрита лапка/);
 });
 
 test('parseCSV: bad rows are marked, trailing empty cells tolerated, inch quote literal', () => {
@@ -105,8 +106,10 @@ test('limits: 5 MB and 50 000 rows (contract v0.1)', () => {
 });
 
 test('guessColumns: Ukrainian and English headers', () => {
-  assert.deepEqual(guessColumns(['Артикул', 'Назва', 'Ціна, грн', 'Залишок']), { sku: 0, price: 2, name: 1 });
-  assert.deepEqual(guessColumns(['name', 'price', 'sku']), { sku: 2, price: 1, name: 0 });
+  assert.deepEqual(guessColumns(['Артикул', 'Назва', 'Ціна, грн', 'Залишок']), { sku: 0, price: 2, name: 1, currency: -1 });
+  assert.deepEqual(guessColumns(['name', 'price', 'sku']), { sku: 2, price: 1, name: 0, currency: -1 });
+  assert.equal(guessColumns(['SKU', 'Ціна', 'Валюта']).currency, 2);
+  assert.equal(guessColumns(['SKU', 'price', 'currency']).currency, 2);
   assert.equal(guessColumns(['foo', 'bar']).sku, -1);
 });
 
@@ -117,7 +120,7 @@ test('compare: demo data matches demo/EXPECTED.md', () => {
   const expected = {
     'SP-100': 'same', 'SP-101': 'up', 'RL-200': 'down', 'RL-201': 'up', 'LN-300': 'up', 'LN-301': 'invalid',
     'HK-400': 'invalid', 'HK-401': 'invalid', 'BX-500': 'invalid', 'BX-501': 'invalid', 'WB-600': 'duplicate',
-    'JG-700': 'up', 'ab-800 ↔ AB-800': 'ambiguous', 'NT-900': 'missing', 'RD-990': 'invalid', 'PR-991': 'invalid',
+    'JG-700': 'up', 'ab-800 ↔ AB-800': 'ambiguous', 'NT-900': 'uncertain', 'RD-990': 'invalid', 'PR-991': 'invalid',
     'FL-950': 'new', '+380-000': 'new'
   };
   assert.deepEqual(Object.fromEntries(r.rows.map((x) => [x.sku, x.status])), expected);
@@ -134,8 +137,8 @@ test('compare: demo data matches demo/EXPECTED.md', () => {
   assert.equal(r.complete, false);
   assert.equal(r.summary.skippedRows, 2);
   assert.deepEqual(
-    { same: r.summary.same, up: r.summary.up, down: r.summary.down, new: r.summary.new, missing: r.summary.missing, duplicate: r.summary.duplicate, ambiguous: r.summary.ambiguous, invalid: r.summary.invalid, alerts: r.summary.alerts, total: r.summary.total },
-    { same: 1, up: 4, down: 1, new: 2, missing: 1, duplicate: 1, ambiguous: 1, invalid: 7, alerts: 1, total: 18 });
+    { same: r.summary.same, up: r.summary.up, down: r.summary.down, new: r.summary.new, missing: r.summary.missing, uncertain: r.summary.uncertain, duplicate: r.summary.duplicate, ambiguous: r.summary.ambiguous, invalid: r.summary.invalid, alerts: r.summary.alerts, total: r.summary.total },
+    { same: 1, up: 4, down: 1, new: 2, missing: 0, uncertain: 1, duplicate: 1, ambiguous: 1, invalid: 7, alerts: 1, total: 18 });
 });
 
 test('compare: a skipped row never turns into "missing" or "new"', () => {
@@ -143,21 +146,23 @@ test('compare: a skipped row never turns into "missing" or "new"', () => {
   assert.equal(bySku(r, 'B').status, 'invalid');
   assert.equal(bySku(r, 'B').diff, null);
   assert.equal(r.summary.missing, 0);
+  assert.equal(bySku(r, 'A').status, 'same', 'facts about rows read on both sides stay facts');
   const r2 = run('sku;price\nA;10\nC;5;junk\n', 'sku;price\nA;10\nC;5\n');
   assert.equal(bySku(r2, 'C').status, 'invalid', 'only-in-new SKU whose old row was skipped is not "new"');
   assert.equal(r2.summary.new, 0);
   // SKU unreadable in the skipped row: "new"/"missing" verdicts carry an explicit partial-data warning
   const r3 = run('sku;price\nA;10\n"C"x;5\n', 'sku;price\nA;10\nC;5\n');
   assert.equal(r3.complete, false);
-  assert.match(bySku(r3, 'C').note, /частину рядків пропущено/);
+  assert.equal(bySku(r3, 'C').status, 'uncertain');
+  assert.match(bySku(r3, 'C').note, /«новий» не підтверджено/);
 });
 
 test('compare: does not mutate the source tables', () => {
   const A = parseCSV(DEMO_OLD), B = parseCSV(DEMO_NEW);
   const a0 = JSON.stringify(A), b0 = JSON.stringify(B);
-  const r = compare(A, B, { old: guessColumns(A.headers), new: guessColumns(B.headers) });
+  const r = compare(A, B, { old: guessColumns(A.headers), new: guessColumns(B.headers) }, UAH);
   toReportCSV(r);
-  compare(A, B, { old: guessColumns(A.headers), new: guessColumns(B.headers) });
+  compare(A, B, { old: guessColumns(A.headers), new: guessColumns(B.headers) }, UAH);
   assert.equal(JSON.stringify(A), a0);
   assert.equal(JSON.stringify(B), b0);
 });
@@ -186,15 +191,15 @@ test('compare: fail-closed on wrong setup', () => {
   const A = parseCSV('sku;price\nA;1\n'), B = parseCSV('sku;price\nA;1\n');
   const m = (o, n) => ({ old: o, new: n });
   const ok = { sku: 0, price: 1, name: -1 };
-  assert.throws(() => compare(A, B, m({ sku: -1, price: 1, name: -1 }, ok)), /SKU/);
-  assert.throws(() => compare(A, B, m({ sku: 0, price: -1, name: -1 }, ok)), /ціни/);
-  assert.throws(() => compare(A, B, m({ sku: 0, price: 7, name: -1 }, ok)), /ціни/);
-  assert.throws(() => compare(A, B, m({ sku: 1, price: 1, name: -1 }, ok)), /одна й та сама/);
-  assert.throws(() => compare(A, null, m(ok, ok)), /обидва/);
-  assert.throws(() => compare(A, B, m(ok, ok), { alertPct: 0 }), /Поріг/);
-  assert.throws(() => compare(A, B, m(ok, ok), { alertPct: NaN }), /Поріг/);
+  assert.throws(() => compare(A, B, m({ sku: -1, price: 1, name: -1 }, ok), UAH), /SKU/);
+  assert.throws(() => compare(A, B, m({ sku: 0, price: -1, name: -1 }, ok), UAH), /ціни/);
+  assert.throws(() => compare(A, B, m({ sku: 0, price: 7, name: -1 }, ok), UAH), /ціни/);
+  assert.throws(() => compare(A, B, m({ sku: 1, price: 1, name: -1 }, ok), UAH), /одна колонка вибрана для різних ролей/);
+  assert.throws(() => compare(A, null, m(ok, ok), UAH), /обидва/);
+  assert.throws(() => compare(A, B, m(ok, ok), { ...UAH, alertPct: 0 }), /Поріг/);
+  assert.throws(() => compare(A, B, m(ok, ok), { ...UAH, alertPct: NaN }), /Поріг/);
   const A2 = parseCSV('sku;name;price\nA;x;1\nB;y;2\nC;z;3\nD;w;4\n');
-  const r2 = compare(A2, A2, { old: { sku: 0, price: 1, name: -1 }, new: { sku: 0, price: 2, name: -1 } });
+  const r2 = compare(A2, A2, { old: { sku: 0, price: 1, name: -1 }, new: { sku: 0, price: 2, name: -1 } }, UAH);
   assert.ok(r2.issues.some((i) => i.code === 'price_col_suspect' && i.side === 'old'));
 });
 

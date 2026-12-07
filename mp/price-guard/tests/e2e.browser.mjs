@@ -35,6 +35,7 @@ const foreign = [];
 page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
 page.on('pageerror', (e) => consoleErrors.push(String(e)));
 ctx.on('request', (r) => { if (!r.url().startsWith(new URL(base).origin)) foreign.push(r.url()); });
+const tick = async (p = page) => { if (!(await p.isChecked('#uah'))) await p.check('#uah'); };
 const visible = (sel) => page.$eval(sel, (n) => !n.hidden && !n.closest('[hidden]'));
 const disabled = (sel) => page.$eval(sel, (n) => n.disabled);
 const settled = (side) => page.waitForFunction((sd) => !/читаю/.test(document.querySelector(`[data-status="${sd}"]`).textContent), side);
@@ -50,13 +51,17 @@ assert.equal(await page.inputValue('[data-col="old.sku"]'), '0');
 assert.equal(await page.inputValue('[data-col="old.price"]'), '2');
 assert.equal(await page.inputValue('[data-col="new.price"]'), '2');
 assert.match(await page.textContent('[data-status="new"]'), /1 проблемний рядок буде пропущено/);
-say('PASS demo loaded, columns auto-detected, problem rows announced before comparing');
+assert.equal(await page.inputValue('[data-col="new.currency"]'), '3');
+say('PASS demo loaded, columns (incl. currency) auto-detected, problem rows announced, compare locked until UAH confirmed');
 await page.screenshot({ path: join(out, '02_columns_iphone13.png'), fullPage: true });
+assert.equal(await disabled('#run'), true, 'compare disabled until UAH is confirmed');
+await tick();
 await page.click('#run');
 await page.waitForSelector('#step-result:not([hidden])');
 const chips = await page.$$eval('.chip', (b) => b.map((x) => x.textContent));
 say('chips: ' + chips.join(' | '));
 assert.ok(chips.includes('Потребують уваги13'));
+assert.ok(chips.includes('Не підтверджено1'));
 assert.ok(chips.includes('Усі18'));
 assert.equal(await page.$$eval('.item', (n) => n.length), 13);
 assert.match(await page.textContent('#complete'), /Неповний результат: 2 рядки пропущено/);
@@ -90,6 +95,11 @@ assert.equal(await disabled('#save'), true);
 assert.equal(await disabled('#astext'), true);
 await page.click('#run');
 assert.equal(await visible('#step-result'), true);
+await page.uncheck('#uah');
+assert.equal(await visible('#step-result'), false);
+assert.equal(await disabled('#run'), true);
+await tick();
+await page.click('#run');
 await page.fill('#alert', '50');
 assert.equal(await visible('#step-result'), false);
 assert.equal(await disabled('#save'), true);
@@ -97,7 +107,7 @@ await page.fill('#alert', '0');
 await page.click('#run');
 assert.equal(await visible('#step-result'), false);
 assert.equal(await visible('#err'), true);
-say('PASS column change and threshold change invalidate the report; bad threshold blocks comparing');
+say('PASS column, currency confirmation and threshold changes invalidate the report; bad threshold blocks comparing');
 
 // --- fail-closed: rejected input drops the previous table and result ---
 await page.fill('#alert', '30');
@@ -125,6 +135,8 @@ say('PASS unclosed quote blocks the file');
 await page.click('#demo');
 await page.click('[data-paste="old"]');
 await page.fill('[data-text="old"]', 'sku;price\nA;1\n');
+assert.equal(await page.isChecked('#uah'), false, 'new source resets the currency confirmation');
+await tick();
 assert.equal(await disabled('#run'), false);
 await page.fill('[data-text="old"]', '');
 assert.equal(await disabled('#run'), true);
@@ -151,11 +163,32 @@ await page.setInputFiles('[data-input="new"]', { name: 'new.csv', mimeType: 'tex
 await settled('old'); await settled('new');
 await page.waitForSelector('#step-cols:not([hidden])');
 assert.match(await page.textContent('[data-status="old"]'), /Windows-1251/);
+await tick();
 await page.click('#run');
 await page.click('[data-filter="all"]');
 assert.equal(await page.$$eval('.item', (n) => n.length), 2);
 assert.match(await page.textContent('#complete'), /Прочитано всі рядки/);
 say('PASS upload: Windows-1251 detected and compared, complete-result banner');
+
+// --- R3 audit scenarios through the real UI (paste) ---
+async function pasteRun(a, b) {
+  await page.reload();
+  for (const [side, v] of [['old', a], ['new', b]]) { await page.click(`[data-paste="${side}"]`); await page.fill(`[data-text="${side}"]`, v); }
+}
+await pasteRun('SKU;price\nconstructor;100\nA;10', 'SKU;price\nconstructor;200\nA;10');
+await tick(); await page.click('#run'); await page.click('[data-filter="all"]');
+assert.deepEqual(await page.$$eval('.item .sku', (n) => n.map((x) => x.textContent)), ['constructor', 'A']);
+await pasteRun('SKU;price\nA;100\nB;200', 'SKU;price\n;100\nB;200');
+await tick(); await page.click('#run');
+assert.match(await page.textContent('#list'), /Не підтверджено/);
+assert.doesNotMatch(await page.textContent('#list'), /Відсутній/);
+await pasteRun('SKU;price;currency\nA;100;USD', 'SKU;price;currency\nA;100;UAH');
+await tick(); await page.click('#run');
+assert.match(await page.textContent('#list'), /Валюта «USD»/);
+await pasteRun('"SKU"x;price\nA;100', 'SKU;price\nA;200');
+assert.match(await page.textContent('[data-status="old"]'), /Пошкоджений заголовок/);
+assert.equal(await disabled('#run'), true);
+say('PASS R3 audit scenarios in the UI: constructor kept, empty SKU → «Не підтверджено», USD → error, damaged header blocked');
 
 const xw = await page.evaluate(() => window.__xw);
 assert.deepEqual(xw, [], 'no postMessage/BroadcastChannel/sendBeacon/fetch calls');
@@ -163,10 +196,10 @@ say('PASS no cross-window or network API calls (spy)');
 
 // --- layouts ---
 const d = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-await d.goto(base); await d.click('#demo'); await d.click('#run');
+await d.goto(base); await d.click('#demo'); await d.check('#uah'); await d.click('#run');
 await d.screenshot({ path: join(out, '05_result_desktop_1280.png'), fullPage: true });
 const s = await browser.newPage({ viewport: { width: 320, height: 568 } });
-await s.goto(base); await s.click('#demo'); await s.click('#run');
+await s.goto(base); await s.click('#demo'); await s.check('#uah'); await s.click('#run');
 assert.equal(await s.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, 'no horizontal overflow at 320 px');
 await s.screenshot({ path: join(out, '06_result_320.png'), fullPage: true });
 say('PASS no horizontal overflow at 320 px');
@@ -179,7 +212,7 @@ if (single) {
   await host.$eval('#f', (f, h) => { f.srcdoc = h; }, readFileSync(single, 'utf8'));
   const fr = await (await host.waitForSelector('#f')).contentFrame();
   await fr.waitForSelector('#demo');
-  await fr.click('#demo'); await fr.click('#run');
+  await fr.click('#demo'); await fr.check('#uah'); await fr.click('#run');
   let gotDownload = false;
   host.on('download', () => { gotDownload = true; });
   await fr.click('#save');

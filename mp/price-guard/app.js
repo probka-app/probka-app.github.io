@@ -12,7 +12,7 @@ import { DEMO_OLD, DEMO_NEW } from './demo/demo-data.js';
 const $ = (s, r = document) => r.querySelector(s);
 const SIDES = ['old', 'new'];
 const SIDE_UA = { old: 'Старий прайс', new: 'Новий прайс' };
-const ORDER = ['up', 'down', 'invalid', 'duplicate', 'ambiguous', 'new', 'missing', 'same'];
+const ORDER = ['up', 'down', 'invalid', 'uncertain', 'duplicate', 'ambiguous', 'new', 'missing', 'same'];
 const SHOW_MAX = 300;
 
 const state = {
@@ -68,6 +68,7 @@ function beginInput(side) {
   const g = ++state.gen[side];
   state.tables[side] = null;
   state.maps[side] = null;
+  $('#uah').checked = false; // a new source needs a new currency confirmation
   invalidateResult();
   renderCols();
   return g;
@@ -171,6 +172,7 @@ function renderCols() {
         colSelect(side, 'sku', 'Артикул (SKU)', t.headers, m.sku),
         colSelect(side, 'price', 'Ціна, грн', t.headers, m.price),
         colSelect(side, 'name', 'Назва (необов’язково)', t.headers, m.name, true),
+        colSelect(side, 'currency', 'Колонка валюти (якщо є)', t.headers, m.currency, true),
         preview(t)));
     }
   }
@@ -179,7 +181,7 @@ function renderCols() {
 
 function syncButtons() {
   const ready = !!(state.tables.old && state.tables.new);
-  $('#run').disabled = !ready;
+  $('#run').disabled = !ready || !$('#uah').checked;
   const has = !!(state.result && state.csv);
   $('#save').disabled = !has;
   $('#astext').disabled = !has;
@@ -195,7 +197,8 @@ function run() {
     if (!state.tables.old || !state.tables.new) throw new Error('Потрібні обидва прайси без помилок');
     const alertPct = Number($('#alert').value);
     if (!(alertPct > 0 && alertPct <= 1000)) throw new Error('Поріг різкої зміни: число від 1 до 1000');
-    state.result = compare(state.tables.old, state.tables.new, { old: { ...state.maps.old }, new: { ...state.maps.new } }, { alertPct });
+    const currencyConfirmed = $('#uah').checked === true;
+    state.result = compare(state.tables.old, state.tables.new, { old: { ...state.maps.old }, new: { ...state.maps.new } }, { alertPct, currencyConfirmed });
     state.csv = toReportCSV(state.result);
   } catch (e) {
     invalidateResult();
@@ -223,7 +226,7 @@ function renderResult() {
   const banner = $('#complete');
   banner.textContent = complete
     ? `Прочитано всі рядки. Товарів у звіті: ${summary.total}.`
-    : `Неповний результат: ${plural(summary.skippedRows, 'рядок пропущено', 'рядки пропущено', 'рядків пропущено')} через помилки формату. Для цих товарів висновків немає; перелік — нижче і у звіті.`;
+    : `Неповний результат: ${plural(summary.skippedRows, 'рядок пропущено', 'рядки пропущено', 'рядків пропущено')}. Для цих рядків висновків немає, а «новий»/«відсутній» з того боку замінено на «Не підтверджено». Перелік — нижче і у звіті.`;
   banner.className = 'banner ' + (complete ? 'ok' : 'warn');
 
   const chips = $('#chips');
@@ -326,6 +329,7 @@ function init() {
     $('#step-cols').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   $('#alert').addEventListener('input', invalidateResult);
+  $('#uah').addEventListener('change', () => { invalidateResult(); syncButtons(); });
   $('#run').addEventListener('click', run);
   $('#save').addEventListener('click', onSave);
   $('#astext').addEventListener('click', onText);

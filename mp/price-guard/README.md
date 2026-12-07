@@ -1,6 +1,6 @@
 # Price Guard (MP-001) — prototype
 
-Status: **draft**, contract `yuvi.mp/v0.1` (proposal). Not deployed. Synthetic demo data only.
+Status: **draft**, v0.3.0, contract `yuvi.mp/v0.1` (proposal). Not deployed. Synthetic demo data only.
 
 ## What it does
 Compares an old and a new CSV price list by SKU, entirely in the browser:
@@ -12,8 +12,15 @@ Compares an old and a new CSV price list by SKU, entirely in the browser:
   zero, negative and empty prices are refused with a reason;
 - flags sharp changes at or above a user threshold (default 30 %).
 
+## Invariants (see the header of `engine.js`)
+I1 coverage (every data row in exactly one report row or in the exclusion list, checked at runtime),
+I2 SKUs only through Map/Set (`constructor`, `__proto__` … are ordinary SKUs),
+I3 "new"/"missing" only when the other file was read completely, otherwise "Не підтверджено",
+I4 UAH only, confirmed by the user; currency column and price header checked; no conversion.
+
 ## Fail-closed behaviour
-- An unclosed quote, an empty/header-only file or a one-column file blocks that file entirely.
+- An unclosed quote, a damaged or duplicate header, an ambiguous delimiter, more than half damaged rows,
+  an empty/header-only file or a one-column file blocks that file entirely.
 - Rows with a wrong number of cells or text after a closing quote are skipped and listed; their SKU gets
   "data error, no verdict" instead of new/missing; other new/missing verdicts get a partial-data warning.
 - The report starts with a completeness row and lists every skipped row and warning.

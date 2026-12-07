@@ -3,7 +3,7 @@
   "id": "MP-001",
   "slug": "price-guard",
   "name_uk": "Price Guard — порівняння прайсів",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "status": "draft",
   "entry": "index.html",
   "inputs": [
@@ -42,9 +42,12 @@
     "Duplicate SKUs are reported, not compared",
     "Strict price grammar: thousands groups of 3 digits, one currency marker at an edge (₴, грн, UAH); other currencies refused",
     "Prices like 1,250 or 1.250 are refused as ambiguous; more than 2 significant decimals refused; above 1 000 000 000 UAH refused",
-    "Unclosed quote blocks the whole file; rows with wrong column count or text after a closing quote are skipped and listed in the report; their SKUs get no verdict",
     "Encodings: UTF-8, fallback Windows-1251",
     "Browser checks are Chromium with iPhone 13 emulation, not real Safari; real iPhone acceptance is manual",
-    "In sandboxed previews (Claude artifact) file download is blocked; 'Показати як текст' is the fallback"
+    "In sandboxed previews (Claude artifact) file download is blocked; 'Показати як текст' is the fallback",
+    "UAH only: the user must confirm both sources are in UAH; a currency column is checked per row (non-UAH or empty = error); a price header naming another currency blocks the comparison; no conversion",
+    "Unclosed quote, damaged or duplicate headers, an ambiguous delimiter, or more than half damaged rows block the whole file",
+    "Damaged rows and rows without SKU are excluded and listed; while a file has such rows, absence verdicts against it ('new'/'missing') become 'uncertain'",
+    "Coverage invariant: every input data row is in exactly one report row or in the exclusion list; otherwise no report is produced"
   ]
 }
