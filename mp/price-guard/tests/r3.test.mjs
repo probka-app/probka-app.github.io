@@ -136,7 +136,12 @@ test('currency: confirmation required, columns and headers checked, no conversio
 
 // ---------- coverage invariant (I1), randomized ----------
 
-function prng(seed) { return () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }; }
+// Exact 32-bit LCG. Math.imul keeps every low bit; the earlier float multiplication
+// (seed * 1103515245 exceeds 2^53) lost them and cycled: only 192 unique pairs out of 3000
+// (EVIDENCE-CHECK-001). Output is in [0, 1).
+function prng(seed) { let s = seed >>> 0; return () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return s / 0x100000000; }; }
+// Kept only to prove that the diversity gate below rejects it.
+function legacyFloatPrng(seed) { return () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }; }
 const POOL = ['A', 'a', 'A-1', 'a1', 'А1', 'B', '00B', 'B', 'constructor', '__proto__', 'toString', 'C 1', 'c1', 'D', 'E', ''];
 const PRICES = ['10', '10,00', '12.5', '0', '-3', 'x', '', '1,250', '1 000', '₴ 5', '7 грн', '99,99'];
 function genTable(rnd, withCur) {
@@ -154,11 +159,41 @@ function genTable(rnd, withCur) {
   return lines.join('\n') + '\n';
 }
 
-test('invariant I1/I3 on 3000 random table pairs', () => {
-  const rnd = prng(20261207);
+const PAIRS = 3000, SEED = 20261207;
+function genPairs(makeRnd, seed, n) {
+  const rnd = makeRnd(seed), out = [];
+  for (let it = 0; it < n; it++) { const a = genTable(rnd, rnd() < 0.3), b = genTable(rnd, rnd() < 0.3); out.push([a, b]); }
+  return out;
+}
+const uniquePairs = (pairs) => new Set(pairs.map((p) => JSON.stringify(p))).size;
+
+test('test generator: range, no early cycle, uniform buckets', () => {
+  const rnd = prng(SEED), N = 200000, states = new Set(), buckets = new Array(10).fill(0);
+  let sum = 0;
+  for (let i = 0; i < N; i++) {
+    const x = rnd();
+    assert.ok(Number.isFinite(x) && x >= 0 && x < 1, `value ${x} at step ${i} outside [0, 1)`);
+    states.add(x); sum += x; buckets[Math.floor(x * 10)]++;
+  }
+  assert.equal(states.size, N, 'generator state repeated within 200 000 steps');
+  assert.ok(Math.abs(sum / N - 0.5) < 0.01, `mean ${sum / N}`);
+  for (const b of buckets) assert.ok(Math.abs(b - N / 10) < N / 100, `bucket ${b} of ${N}`);
+});
+
+test('test generator: diversity gate rejects the legacy float generator', () => {
+  const legacy = uniquePairs(genPairs(legacyFloatPrng, SEED, PAIRS));
+  assert.ok(legacy < PAIRS * 0.99, `legacy generator gave ${legacy} unique pairs; the gate must reject it`);
+  console.log(`# diversity gate: legacy float generator ${legacy}/${PAIRS} unique pairs (rejected)`);
+});
+
+test(`invariant I1/I3 on ${PAIRS} random table pairs`, () => {
+  const pairs = genPairs(prng, SEED, PAIRS);
+  const unique = uniquePairs(pairs);
+  assert.ok(unique >= PAIRS * 0.99, `only ${unique}/${PAIRS} unique input pairs: generator lacks diversity`);
   let compared = 0, blocked = 0;
-  for (let it = 0; it < 3000; it++) {
-    const a = genTable(rnd, rnd() < 0.3), b = genTable(rnd, rnd() < 0.3);
+  const signatures = new Set();
+  for (let it = 0; it < PAIRS; it++) {
+    const [a, b] = pairs[it];
     const A = parseCSV(a), B = parseCSV(b);
     if (A.fatal || B.fatal) { assert.throws(() => compare(A, B, cols(A, B), UAH)); blocked++; continue; }
     const r = compare(A, B, cols(A, B), UAH); // throws on any coverage violation
@@ -183,7 +218,10 @@ test('invariant I1/I3 on 3000 random table pairs', () => {
     }
     const back = parseCSV(toReportCSV(r));
     assert.equal(back.rows.length, 1 + r.rows.length + r.issues.length);
+    signatures.add(`${A.rows.length}|${B.rows.length}|${r.complete}|${Object.values(r.summary).join(',')}`);
   }
   assert.ok(compared > 1000, `compared ${compared}, blocked ${blocked}`);
-  console.log(`# invariants: ${compared} compared, ${blocked} blocked as fatal`);
+  assert.ok(blocked > 0, 'no damaged file reached the fatal path: generator lacks diversity');
+  assert.ok(signatures.size >= compared * 0.9, `only ${signatures.size} distinct results for ${compared} comparisons`);
+  console.log(`# invariants: ${unique}/${PAIRS} unique input pairs, ${compared} compared, ${blocked} blocked as fatal, ${signatures.size} distinct results`);
 });
