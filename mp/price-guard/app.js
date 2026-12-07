@@ -181,7 +181,8 @@ function reportName() {
   return `price-guard-report-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.csv`;
 }
 
-// Contract yuvi.mp/v0 §5: try a[download]; inside an iframe also offer the bytes to the host.
+// save(): a[download] only. Result bytes are never sent to window.parent, opener or any other window
+// (owner order COORD-002). Fallbacks: on-screen result and "Показати як текст".
 function save(name, mime, bytes) {
   let tried = false;
   try {
@@ -195,9 +196,6 @@ function save(name, mime, bytes) {
   } catch (_) { /* blocked */ }
   let inFrame = false;
   try { inFrame = window.self !== window.top; } catch (_) { inFrame = true; }
-  if (inFrame) {
-    try { window.parent.postMessage({ type: 'yuvi.mp.save/v0', name, mime, bytes }, '*'); } catch (_) { /* host absent */ }
-  }
   return { tried, inFrame };
 }
 

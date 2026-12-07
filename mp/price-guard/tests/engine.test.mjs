@@ -182,3 +182,13 @@ test('performance: 50 000 rows per file under 3 s', () => {
   assert.ok(ms < 3000, `took ${ms.toFixed(0)} ms`);
   console.log(`# perf: 2 x ${N} rows compared + report in ${ms.toFixed(0)} ms`);
 });
+
+test('privacy: UI never posts data to other windows; manifest is strict JSON', () => {
+  const app = readFileSync(join(here, '..', 'app.js'), 'utf8');
+  assert.ok(!/postMessage|window\.opener|\.opener\b/.test(app), 'app.js must not use postMessage or opener');
+  const m = JSON.parse(readFileSync(join(here, '..', 'manifest.json'), 'utf8'));
+  assert.equal(m.schema, 'yuvi.mp/v0');
+  assert.equal(m.network, 'none');
+  assert.equal(m.payment, 'none');
+  assert.equal(m.pricing.confirmed, false);
+});
