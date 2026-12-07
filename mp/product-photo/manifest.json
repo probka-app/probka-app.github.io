@@ -1,0 +1,74 @@
+{
+  "schema": "yuvi.mp/v0.1",
+  "id": "MP-002",
+  "slug": "product-photo",
+  "name_uk": "Фото товарів для магазину",
+  "version": "0.1.0",
+  "status": "draft",
+  "entry": "index.html",
+  "inputs": [
+    {
+      "kind": "image",
+      "accept": [
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/heic (Safari only)"
+      ],
+      "count": 50,
+      "max_bytes": null,
+      "max_pixels": 24500000
+    },
+    {
+      "kind": "csv",
+      "count": 1,
+      "optional": true,
+      "max_bytes": 5000000,
+      "note": "SKU list, first column"
+    }
+  ],
+  "outputs": [
+    {
+      "kind": "zip",
+      "filename": "product-photos-YYYYMMDD-HHMM.zip",
+      "contains": [
+        "<WxH>/<SKU>_<n>.<jpg|webp|png>",
+        "report.csv",
+        "report.json"
+      ]
+    },
+    {
+      "kind": "csv",
+      "filename": "report.csv"
+    }
+  ],
+  "processing": "local",
+  "network": "none",
+  "ai": "none",
+  "storage": "none",
+  "data": "synthetic-only",
+  "pricing": {
+    "hypothesis_uah": null,
+    "confirmed": false
+  },
+  "payment": "none",
+  "tests": {
+    "cmd": "node --test \"mp/product-photo/tests/*.test.mjs\"",
+    "browser_cmd": "node mp/product-photo/tests/e2e.browser.mjs <out-dir>",
+    "commit": null,
+    "result": null
+  },
+  "limits": [
+    "No AI: no retouching, background removal or changes to the product.",
+    "Batch: up to 50 photos, up to 4 output sizes, up to 300 MB of results kept in memory; photos over 24.5 MP (e.g. 48 MP iPhone shots) are refused before decoding.",
+    "One photo at a time; canvases and bitmaps released after each photo; output canvas capped at 16.7 MP (iOS Safari limit).",
+    "HEIC/HEIF decodes only where the browser can (Safari); other browsers report it as unreadable.",
+    "WEBP export depends on the browser and is disabled automatically when unsupported.",
+    "ZIP is store-only (no ZIP64): below 4 GB and 65535 files.",
+    "Re-encoding removes EXIF/GPS metadata; the browser may convert colour profiles to sRGB.",
+    "Truncated JPEG/PNG files are flagged but still exported because browsers decode them partially.",
+    "Download is blocked inside sandboxed iframes (Claude artifacts, /t/ adapter); results are still shown on screen.",
+    "Verified in headless Chromium (iPhone 13 emulation) only; real iPhone Safari not tested yet."
+  ],
+  "delivery": "a[download] only; results always shown on screen; no cross-window APIs"
+}
