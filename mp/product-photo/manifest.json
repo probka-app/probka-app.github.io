@@ -3,7 +3,7 @@
   "id": "MP-002",
   "slug": "product-photo",
   "name_uk": "Фото товарів для магазину",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "status": "draft",
   "entry": "index.html",
   "inputs": [
@@ -21,11 +21,12 @@
       "max_pixels": 24500000
     },
     {
-      "kind": "csv",
+      "kind": "csv|txt",
       "count": 1,
       "optional": true,
-      "max_bytes": 5000000,
-      "note": "SKU list, first column"
+      "max_bytes": 5242880,
+      "max_rows": 50000,
+      "note": "SKU list. Format is explicit, never guessed: txt = one SKU per line; csv = RFC 4180 with a header containing exactly one 'sku' column and an unambiguous delimiter (; , TAB). Limits are checked before parsing."
     }
   ],
   "outputs": [
@@ -67,6 +68,8 @@
     "A run uses a frozen snapshot of files and settings; controls are locked while it runs; any later change discards the old result.",
     "Each photo is exported in all chosen sizes or not at all (errors, cancel, result limit).",
     "Duplicates are detected by SHA-256 within one SKU only; identical photos under different SKUs are kept and reported.",
+    "SKU matching: exact > prefix (SKU + separator + view) > case-insensitive only when unique; several possible SKUs -> status REVIEW, not exported. SKUs are case-sensitive; case variants in the list are kept apart and reported.",
+    "Without a SKU list the SKU is inferred from the file name: an assumption, marked 'inferred' in the report and UI, not a verified article number.",
     "HEIC decoding and WEBP encoding in Safari are untested; WEBP export is disabled automatically when the browser cannot encode it.",
     "ZIP is store-only (no ZIP64): below 4 GB and 65535 files.",
     "Re-encoding removes EXIF/GPS metadata; the browser may convert colour profiles to sRGB.",

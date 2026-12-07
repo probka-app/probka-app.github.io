@@ -41,7 +41,7 @@ const PRESETS = [
 const FORMATS = [["image/jpeg", "JPG", "jpg"], ["image/webp", "WEBP", "webp"], ["image/png", "PNG", "png"]];
 const st = {
   files: [], sizes: [{ w: 1000, h: 1000, label: "1000x1000" }], type: "image/jpeg", q: 0.86, mode: "contain",
-  bg: "#ffffff", transparent: false, padPct: 0, allowUpscale: false, skuText: "",
+  bg: "#ffffff", transparent: false, padPct: 0, allowUpscale: false, skuText: "", skuFormat: "txt",
   canEncode: { "image/jpeg": true, "image/webp": null, "image/png": true },
   autoOrient: true,      // does this browser apply EXIF orientation on decode? (probed at start)
   busy: null,            // null | "run" | "demo" | "sku"
@@ -105,10 +105,11 @@ const add = (r, t) => { r.reason = r.reason ? r.reason + "; " + t : t; };
 // ---------- the batch: works only on the snapshot S
 export async function runBatch(S, run, progress) {
   const fmt = FORMATS.find(f => f[0] === S.type);
-  const skuList = E.parseSkuList(S.skuText), useList = skuList.skus.length > 0;
+  const skuList = E.parseSkuList(S.skuText, S.skuFormat), useList = !skuList.error && skuList.skus.length > 0;
+  if (skuList.error) throw new Error("Список SKU не прийнято: " + skuList.error);
   const settings = { sizes: S.sizes.map(s => s.label), format: fmt[1], quality: S.type === "image/png" ? null : S.q, fit: S.mode,
     background: S.transparent && S.type !== "image/jpeg" ? "transparent" : S.bg, paddingPct: S.padPct, upscale: S.allowUpscale,
-    skuList: useList ? skuList.skus.length : 0, browserAppliesExif: S.autoOrient };
+    skuList: useList ? skuList.skus.length : 0, skuListFormat: useList ? S.skuFormat : null, browserAppliesExif: S.autoOrient };
   const recs = S.files.map((f, i) => ({ id: i, file: f, name: f.name, size: f.size, status: "pending", outputs: [] }));
   const issues = [];
   let stopReason = "";
@@ -143,12 +144,20 @@ export async function runBatch(S, run, progress) {
   const cls = E.classify(ready.map(r => ({ id: r.id, name: r.name, hash: r.hash })), useList ? skuList.skus : null);
   for (const r of ready) {
     const d = cls.decisions.get(r.id);
-    r.status = d.status; r.sku = d.sku; r.view = d.view;
+    r.status = d.status; r.sku = d.sku; r.view = d.view; r.match = d.match; r.candidates = d.candidates;
     if (d.status === "unmatched") r.reason = "назва не відповідає жодному SKU зі списку";
+    if (d.status === "review") r.reason = `може належати кільком SKU: ${d.candidates.join(", ")} — перейменуйте файл або уточніть список`;
+    if (d.match === "normalized") add(r, `SKU «${d.sku}» знайдено без урахування регістру`);
+    if (d.match === "inferred") add(r, `SKU «${d.sku}» припущено з назви файлу, не перевірено списком`);
     if (d.status === "duplicate") { r.dupOf = d.dupOf; r.reason = `той самий вміст, що й ${d.dupOf}, у тому самому SKU`; }
   }
-  for (const a of cls.ambiguous) issues.push({ type: "ambiguous_sku", file: a.file, sku: a.chosen, text: `підходить до кількох SKU: ${a.candidates.join(", ")}; вибрано найдовший «${a.chosen}»` });
-  for (const c of cls.caseMerged) issues.push({ type: "case_merged", sku: c[0], text: `назви відрізняються лише регістром і вважаються одним SKU: ${c.join(" / ")}` });
+  for (const a of cls.review) issues.push({ type: "sku_review", file: a.file, sku: a.candidates.join(", "), text: `не експортовано: може належати кільком SKU (${a.candidates.join(", ")})` });
+  for (const a of cls.normalized) issues.push({ type: "sku_normalized", file: a.file, sku: a.sku, text: `збіг лише без урахування регістру: ${a.file} → ${a.sku}` });
+  if (useList) {
+    for (const c of skuList.caseVariants) issues.push({ type: "sku_list_case_variants", sku: c.join(", "), text: `у списку є SKU, що різняться лише регістром (вважаються різними): ${c.join(" / ")}` });
+    for (const b of skuList.bad) issues.push({ type: "sku_list_bad_row", text: `рядок ${b.line} списку SKU пропущено: ${b.reason}` });
+    if (skuList.empty.length) issues.push({ type: "sku_list_empty", text: `порожні SKU у рядках: ${skuList.empty.join(", ")}` });
+  }
   for (const g of cls.crossSku) issues.push({ type: "same_photo_different_sku", sku: g.map(x => x.sku).join(", "), text: `однакове фото в різних SKU (усі збережено): ${g.map(x => `${x.file} → ${x.sku}`).join("; ")}` });
   if (useList && skuList.duplicates.length) issues.push({ type: "sku_list_duplicates", text: "повтори у списку SKU: " + skuList.duplicates.join(", ") });
 
@@ -261,7 +270,9 @@ async function start() {
   if (!st.files.length) throw new Error("немає фото");
   const S = Object.freeze({ files: Object.freeze([...st.files]), sizes: Object.freeze(st.sizes.map(s => Object.freeze({ ...s }))),
     type: st.type, q: st.q, mode: st.mode, bg: st.bg, transparent: st.transparent, padPct: st.padPct, allowUpscale: st.allowUpscale,
-    skuText: st.skuText, autoOrient: st.autoOrient });
+    skuText: st.skuText, skuFormat: st.skuFormat, autoOrient: st.autoOrient });
+  const L = E.parseSkuList(S.skuText, S.skuFormat);
+  if (L.error) { ui.err.textContent = "Список SKU не прийнято: " + L.error; throw new Error(ui.err.textContent); }
   invalidate();
   st.busy = "run"; st.run = { cancel: false }; lock(true);
   ui.cancel.hidden = false; ui.progress.hidden = false; ui.err.textContent = "";
@@ -306,7 +317,7 @@ function build() {
       const { demoFiles, DEMO_SKUS } = await import("./demo/demo.js");
       const files = await demoFiles();
       st.busy = null;
-      change(() => { st.files = files.slice(0, E.LIMITS.maxFiles); st.skuText = DEMO_SKUS; skuBox.value = DEMO_SKUS; err.textContent = ""; });
+      change(() => { st.files = files.slice(0, E.LIMITS.maxFiles); st.skuText = DEMO_SKUS; skuBox.value = DEMO_SKUS; st.skuFormat = skuFmt.value = "txt"; err.textContent = ""; });
     } catch { err.textContent = "Демо-набір не завантажився."; }
     finally { if (st.busy === "demo") st.busy = null; lock(false); refresh(); }
   } }, "Демо-набір (синтетичні фото)");
@@ -354,17 +365,22 @@ function build() {
   const pad = h("input", { type: "number", min: 0, max: 40, value: 0, class: "field sm", inputmode: "numeric", "aria-label": "Поля у відсотках", "data-lock": true,
     onchange: e => change(() => { st.padPct = Math.max(0, Math.min(40, +e.target.value || 0)); e.target.value = st.padPct; }) });
   const up = h("label", { class: "check" }, h("input", { type: "checkbox", "data-lock": true, onchange: e => change(() => { st.allowUpscale = e.target.checked; }) }), "Збільшувати малі фото (може розмити)");
-  const skuBox = h("textarea", { rows: 4, class: "field", "data-lock": true, placeholder: "Необов'язково. Один SKU на рядок або CSV з SKU у першій колонці.\nБез списку SKU береться з назви: ABC-123_1.jpg → ABC-123",
+  const skuFmt = h("select", { class: "field", "data-lock": true, "aria-label": "Формат списку SKU", onchange: e => change(() => { st.skuFormat = e.target.value; }) },
+    h("option", { value: "txt" }, "Один SKU на рядок"), h("option", { value: "csv" }, "CSV із колонкою «sku»"));
+  const skuBox = h("textarea", { rows: 4, class: "field", "data-lock": true, maxlength: 5242880, placeholder: "Необов'язково. Один SKU на рядок (або CSV із заголовком «sku» — оберіть формат нижче).\nБез списку SKU припускається з назви: ABC-123_1.jpg → ABC-123",
     oninput: e => change(() => { st.skuText = e.target.value; }) });
   const skuFile = h("input", { type: "file", accept: ".csv,.txt,text/csv,text/plain", class: "vh", id: "skufile", "data-lock": true, onchange: async e => {
     const f = e.target.files?.[0]; e.target.value = "";
     if (!f || st.busy) return;
-    if (f.size > 5e6) { err.textContent = "Список SKU завеликий (до 5 МБ)."; return; }
+    const kind = E.extOf(f.name) === "csv" ? "csv" : E.extOf(f.name) === "txt" ? "txt" : null;
+    if (!kind) { err.textContent = "Список SKU має бути файлом .csv або .txt."; return; }
+    if (f.size > E.LIMITS.maxSkuBytes) { err.textContent = `Список SKU завеликий (до ${MB(E.LIMITS.maxSkuBytes)} МБ).`; return; }
     st.busy = "sku"; lock(true);
     let text = null;
     try { text = await f.text(); } catch { err.textContent = "Не вдалося прочитати список SKU."; }
     finally { st.busy = null; lock(false); }
-    if (text != null) change(() => { st.skuText = skuBox.value = text; });
+    if (text != null && E.countLines(text) > E.LIMITS.maxSkuRows) { err.textContent = `У списку SKU більше ${E.LIMITS.maxSkuRows} рядків.`; text = null; }
+    if (text != null) change(() => { st.skuText = skuBox.value = text; st.skuFormat = skuFmt.value = kind; err.textContent = ""; });
   } });
 
   const progress = h("div", { class: "prog", hidden: true }, h("div", { class: "bar" }, h("i")), h("p", { class: "mut", "aria-live": "polite" }));
@@ -391,8 +407,8 @@ function build() {
       h("div", { class: "row" }, h("label", {}, "Фон ", bg), h("label", {}, "Поля, % ", pad)), up,
       h("label", {}, "Формат"), fmtSeg, qWrap, trWrap),
     h("section", { class: "card" }, h("h2", {}, "3. SKU (необов'язково)"), skuBox,
-      h("div", { class: "row" }, h("label", { class: "btn ghost", for: "skufile" }, "Завантажити CSV / TXT"), skuFile),
-      h("p", { class: "mut sm" }, "Із списком: файл «ABC-123_2.jpg» або «abc-123 (2).png» прив'язується до SKU ABC-123. Покажемо SKU без фото, фото без SKU й неоднозначні збіги.")),
+      h("div", { class: "row" }, skuFmt, h("label", { class: "btn ghost", for: "skufile" }, "Завантажити CSV / TXT"), skuFile),
+      h("p", { class: "mut sm" }, "Із списком: файл «ABC-123_2.jpg» або «abc-123 (2).png» прив'язується до SKU ABC-123. Покажемо SKU без фото, фото без SKU, збіги лише без урахування регістру й фото з кількома можливими SKU (REVIEW, не експортуються). Великі й малі літери в SKU розрізняються.")),
     h("section", { class: "card" }, h("div", { class: "row" }, go, cancel), progress, err),
     results,
     h("footer", { class: "mut sm" }, `YuVi Product Photo ${E.VERSION} · чернетка · обробка лише в браузері, без мережі й AI`)
@@ -410,8 +426,10 @@ function showResults(root, result) {
   issue("SKU без фото", rep.missingSkus);
   issue("Дублікати в межах SKU (пропущено)", files("duplicate").map(f => `${f.name} = ${f.duplicateOf} (SKU ${f.sku})`));
   issue("Однакові фото в різних SKU (збережено)", rep.issues.filter(i => i.type === "same_photo_different_sku").map(i => i.text));
-  issue("Неоднозначні збіги SKU", rep.issues.filter(i => i.type === "ambiguous_sku").map(i => `${i.file}: ${i.text}`));
-  issue("Регістр у назвах SKU", rep.issues.filter(i => i.type === "case_merged").map(i => i.text));
+  issue("REVIEW: кілька можливих SKU (не експортовано)", files("review").map(f => `${f.name}: ${f.candidates.join(" / ")}`));
+  issue("SKU припущено з назв файлів (не перевірено)", rep.files.filter(f => f.status === "ok" && f.match === "inferred").map(f => `${f.name} → ${f.sku}`));
+  issue("Збіг SKU без урахування регістру", rep.files.filter(f => f.status === "ok" && f.match === "normalized").map(f => `${f.name} → ${f.sku}`));
+  issue("Список SKU: різний регістр, порожні й пропущені рядки", rep.issues.filter(i => /^sku_list_(case_variants|bad_row|empty)$/.test(i.type)).map(i => i.text));
   issue("Конфлікти імен (розв'язано)", rep.issues.filter(i => i.type === "name_conflict").map(i => i.text));
   issue("Можливо обрізані файли (експортовано, перевірте)", rep.files.filter(f => f.status === "ok" && f.possiblyTruncated).map(f => f.name));
   issue("Пропущено (ліміти або скасування)", files("skipped").map(f => `${f.name}: ${f.reason}`));
@@ -448,7 +466,9 @@ function showResults(root, result) {
     h("p", { class: "stats" },
       h("span", {}, h("b", {}, c.exported), " фото готово"), h("span", {}, h("b", {}, c.outputFiles), " файлів"),
       h("span", {}, h("b", {}, c.missingSkus), " SKU без фото"), h("span", {}, h("b", {}, c.duplicates), " дублікатів"),
-      h("span", {}, h("b", {}, c.unreadable + c.failed), " не відкрито"), h("span", {}, h("b", {}, c.unmatched), " без SKU")),
+      h("span", {}, h("b", {}, c.unreadable + c.failed), " не відкрито"), h("span", {}, h("b", {}, c.unmatched), " без SKU"),
+      c.review ? h("span", {}, h("b", {}, c.review), " на перевірку (REVIEW)") : null,
+      c.inferredSku ? h("span", { class: "warn" }, h("b", {}, c.inferredSku), " з SKU, припущеним з назви") : null),
     h("p", { class: "mut sm" }, `Розміри: ${rep.settings.sizes.map(s => s.replace("x", "×")).join(", ")} · ${rep.settings.format} · ${rep.settings.fit === "contain" ? "вписано без обрізання" : "заповнено з обрізанням"} · ≈${fmtBytes(c.zipBytesEstimate)} · ${(rep.elapsedMs / 1000).toFixed(1)} с`),
     lists, h("div", { class: "row" }, zipBtn, csvSave, csvBtn), zipInfo, csvText,
     first ? h("h3", {}, `Перегляд (${first.replace("x", "×")})`) : null, grid));

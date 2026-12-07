@@ -217,15 +217,19 @@ print(json.dumps(out))`, zipPath));
   check(by("A_1.jpg").status === "ok" && by("B_1.jpg").status === "ok", "identical photo under two different SKUs: both exported");
   check(by("A_2.jpg").status === "duplicate" && by("A_2.jpg").duplicateOf === "A_1.jpg", "identical photo inside one SKU: duplicate skipped");
   check(rep.issues.some(i => i.type === "same_photo_different_sku" && /A_1\.jpg → A/.test(i.text) && /B_1\.jpg → B/.test(i.text)), "cross-SKU identical photo shown in the report");
-  check(rep.issues.some(i => i.type === "ambiguous_sku" && i.file === "ABC-1-2.jpg" && i.sku === "ABC-1"), "ambiguous SKU match reported (ABC-1 vs ABC)");
-  check(by("abc_9.jpg").sku === "ABC" && by("abc_9.jpg").outputs[0] === "1000x1000/ABC_1.jpg", "case-insensitive match uses the list spelling");
+  // R3 CHANGE: "-2" is a single view token of ABC-1, "-1-2" is not one of ABC → a clean prefix match, not ambiguous
+  check(by("ABC-1-2.jpg").sku === "ABC-1" && by("ABC-1-2.jpg").match === "prefix" && by("ABC-1-2.jpg").status === "ok", "prefix match with a clean view token is not ambiguous (ABC-1 vs ABC)");
+  check(by("abc_9.jpg").sku === "ABC" && by("abc_9.jpg").match === "normalized" && by("abc_9.jpg").outputs[0] === "1000x1000/ABC_1.jpg", "unique case-insensitive match uses the list spelling and is labelled normalized");
   const rep2 = await page.evaluate(async MKs => {
     const mk = eval(MKs);
     window.__pp.set("skuText", "");
     window.__pp.setFiles([new File([await mk(600, 600, 7)], "mug_1.jpg"), new File([await mk(600, 600, 8)], "MUG_2.jpg")]);
     return await window.__pp.start();
   }, MK);
-  check(rep2.issues.some(i => i.type === "case_merged" && /mug \/ MUG/.test(i.text)), "without a list, case-only SKU differences are merged and reported");
+  // R3 CHANGE: no merging by case without a user policy; both are inferred (assumed) SKUs and their names do not collide
+  const m1 = rep2.files.find(f => f.name === "mug_1.jpg"), m2 = rep2.files.find(f => f.name === "MUG_2.jpg");
+  check(m1.sku === "mug" && m2.sku === "MUG" && m1.match === "inferred" && m2.match === "inferred" && m1.outputs[0] !== m2.outputs[0].replace(/^.*\//, m1.outputs[0].replace(/[^/]*$/, "")) && rep2.nameConflicts.length === 1,
+    "without a list, case-only differences stay separate inferred SKUs; file names kept distinct");
   await ctx.close();
 }
 
@@ -348,6 +352,68 @@ print(json.dumps(out))`, zipPath));
   check((await page.evaluate(() => window.msgs)).length === 0, "sandboxed iframe: nothing posted to the parent window");
   check(await f.locator(".grid img").count() === 7, "sandboxed iframe: previews visible on screen");
   await page.screenshot({ path: join(OUT, "04_sandboxed_iframe.png") });
+  await ctx.close();
+}
+
+// ---------- 10. R3: SKU list parsing in the UI, REVIEW, inferred SKUs, coverage of every input, originals untouched
+{
+  const { ctx, page } = await newPage();
+  // a CSV upload sets the CSV format; the quoted "AB,12" survives
+  await page.setInputFiles("#skufile", { name: "skus.csv", mimeType: "text/csv", buffer: Buffer.from('﻿SKU;name\n"AB,12";Item\nABC;x\nABC-1;y\n"<img src=x onerror=window.__xss=1>";z\n"=HYPERLINK(""x"")";f\nBAD"Q;g\n', "utf8") });
+  await page.waitForFunction(() => window.__pp.st.skuFormat === "csv" && window.__pp.st.skuText.includes("AB,12"));
+  check(await page.locator("select[aria-label='Формат списку SKU']").inputValue() === "csv", "CSV upload switches the list format to CSV (no guessing)");
+  const res = await page.evaluate(async MKs => {
+    const mk = eval(MKs);
+    const files = [new File([await mk(500, 400, 21)], "AB,12_1.jpg"), new File([await mk(500, 400, 22)], "ABC-1.jpg"),
+      new File([await mk(500, 400, 23)], "ABC-1-front_x.jpg"), new File([await mk(500, 400, 24)], "<img src=x onerror=window.__xss=1>_1.jpg"),
+      new File([await mk(500, 400, 25)], "=HYPERLINK(\"x\")_1.jpg"), new File([new Uint8Array([1, 2, 3])], "broken.jpg"), new File([await mk(500, 400, 26)], "nomatch.jpg")];
+    const before = await Promise.all(files.map(async f => [...new Uint8Array(await crypto.subtle.digest("SHA-256", await f.arrayBuffer()))].join(",")));
+    window.__pp.setFiles(files);
+    const rep = await window.__pp.start();
+    const after = await Promise.all(files.map(async f => [...new Uint8Array(await crypto.subtle.digest("SHA-256", await f.arrayBuffer()))].join(",")));
+    return { rep, same: before.every((h, i) => h === after[i]), names: files.map(f => f.name), xss: window.__xss || 0,
+      imgs: [...document.querySelectorAll("#results img")].filter(i => i.getAttribute("src") === "x").length, ui: document.querySelector("#results").textContent };
+  }, MK);
+  const rep = res.rep, by = n => rep.files.find(f => f.name === n);
+  check(by("AB,12_1.jpg").sku === "AB,12" && by("AB,12_1.jpg").status === "ok", "SKU \"AB,12\" from CSV kept whole and matched");
+  check(by("ABC-1.jpg").match === "exact" && by("ABC-1.jpg").sku === "ABC-1" && !rep.issues.some(i => i.type === "sku_review" && i.file === "ABC-1.jpg"), "exact match is not ambiguous because of the shorter prefix ABC");
+  check(by("ABC-1-front_x.jpg").status === "review" && by("ABC-1-front_x.jpg").outputs.length === 0 && /REVIEW/.test(res.ui) && res.ui.includes("ABC-1-front_x.jpg"), "real ambiguity → REVIEW, not exported, shown in the UI");
+  check(res.xss === 0 && res.imgs === 0 && res.ui.includes("<img src=x onerror"), "SKU and file names rendered as text only (no HTML injection)");
+  // coverage: every input exactly once; every exported file has all sizes; ZIP = outputs + 2 reports; originals unchanged
+  const names = rep.files.map(f => f.name);
+  check(names.length === res.names.length && res.names.every(n => names.filter(x => x === n).length === 1), "coverage: every input file appears exactly once in the report");
+  const sizes = rep.settings.sizes.length;
+  check(rep.files.every(f => f.status === "ok" ? f.outputs.length === sizes : f.outputs.length === 0), "every exported photo has all sizes; non-exported have none");
+  check(res.same, "original input files are byte-identical after processing");
+  const zipPath = await zipFromPage(page, join(OUT, "r3_sku.zip"));
+  const z = JSON.parse(py(`
+import zipfile,sys,json,io,csv
+z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None
+rows=list(csv.reader(io.StringIO(z.read("report.csv").decode("utf-8-sig")),delimiter=";"))
+print(json.dumps({"names":z.namelist(),"rows":rows,"json":json.loads(z.read("report.json"))["counts"]}))`, zipPath));
+  const outs = rep.files.flatMap(f => f.outputs).sort();
+  check(JSON.stringify(z.names.filter(n => n.includes("/")).sort()) === JSON.stringify(outs) && z.names.length === outs.length + 2, "ZIP entries = report outputs + report.csv + report.json");
+  const hdr = z.rows[0], col = k => hdr.indexOf(k);
+  const row = n => z.rows.find(r => r[0] === n || r[0] === "'" + n);
+  check(col("sku_match") > 0 && row("ABC-1.jpg")[col("sku_match")] === "exact" && row("ABC-1-front_x.jpg")[col("status")] === "review", "report.csv: sku_match column, review status");
+  check(row("=HYPERLINK(\"x\")_1.jpg")[0].startsWith("'=") && row("=HYPERLINK(\"x\")_1.jpg")[col("sku")] === "'=HYPERLINK(\"x\")", "report.csv: formula-like file name and SKU neutralised");
+  check(z.json.review === 1 && z.json.unmatched === 1 && z.json.unreadable === 1, "report.json counts: review, unmatched, unreadable");
+  check(z.rows.some(r => r[1] === "sku_list_bad_row" && /рядок 7/.test(r[2])), "malformed SKU list row reported with its line number");
+  // ambiguous CSV is refused, run blocked, message shown
+  await page.evaluate(() => { window.__pp.set("skuFormat", "csv"); window.__pp.set("skuText", "sku\nA;1\nB,2"); });
+  const refused = await page.evaluate(() => window.__pp.start().then(() => "ran", e => e.message));
+  const errText = (await page.locator("p.err").allTextContents()).join(" ");
+  check(/неоднозначний/.test(refused) && /неоднозначний/.test(errText) && await page.evaluate(() => window.__pp.st.result === null && !window.__pp.st.busy), "ambiguous CSV refused with a message; nothing processed, UI unlocked");
+  // without a list: inferred SKUs are visible as assumptions
+  const inf = await page.evaluate(async MKs => {
+    const mk = eval(MKs);
+    window.__pp.set("skuText", ""); window.__pp.set("skuFormat", "txt");
+    window.__pp.setFiles([new File([await mk(400, 400, 31)], "IMG_0042.jpg")]);
+    const rep = await window.__pp.start();
+    return { f: rep.files[0], c: rep.counts, ui: document.querySelector("#results").textContent };
+  }, MK);
+  check(inf.f.sku === "IMG_0042" && inf.f.match === "inferred" && inf.c.inferredSku === 1 && /припущено/.test(inf.ui), "no list: SKU from the file name is marked as an assumption in report and UI");
+  await page.screenshot({ path: join(OUT, "05_r3_inferred.png"), fullPage: true });
   await ctx.close();
 }
 

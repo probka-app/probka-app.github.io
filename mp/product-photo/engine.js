@@ -1,7 +1,7 @@
 // YUVI-MP-002 Product Photo — engine: pure logic, no DOM (contract yuvi.mp/v0.1). Runs in the browser and in `node --test`.
 // Self-contained on purpose: imports nothing outside mp/product-photo/.
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 // Engineering limits (agreed with the coordinator, contract yuvi.mp/v0.1). NOT measured on an iPhone.
 export const LIMITS = {
   maxCanvasPixels: 16777216,   // 4096×4096 per output: iOS Safari's canvas cap. Bigger sizes are refused, never silently shrunk
@@ -14,6 +14,8 @@ export const LIMITS = {
   maxOutputBytes: 300 * 1048576, // results kept in memory for the ZIP; checked before each result is added
   maxZipBytes: 0xffffffff - 1, // no ZIP64: total must stay below 4 GiB
   maxZipEntries: 65535,
+  maxSkuBytes: 5 * 1048576,      // SKU list file / text (yuvi.mp/v0.1 §5)
+  maxSkuRows: 50000,
 };
 
 // ---------- fit math
@@ -58,74 +60,181 @@ export function safeName(s) {
   return r;
 }
 
-export function parseSkuList(text) {
-  // One SKU per line, or CSV whose first column is the SKU. Header "sku" is skipped. Returns unique SKUs in order + dupes.
-  const out = [], seen = new Map(), dup = [];
-  for (const raw of String(text || "").split(/\r?\n/)) {
-    const cell = raw.split(/[;,\t]/)[0].trim().replace(/^"|"$/g, "").trim();
-    if (!cell || /^sku$/i.test(cell)) continue;
-    const k = cell.toLowerCase();
-    if (seen.has(k)) { dup.push(cell); continue; }
-    seen.set(k, cell); out.push(cell);
+// ---------- SKU list. The format is explicit: "txt" (one line = one SKU) or "csv" (RFC 4180, header with a "sku" column).
+// Nothing is guessed: a CSV whose header does not identify exactly one "sku" column under exactly one delimiter is rejected.
+// Returns { skus, duplicates, caseVariants, empty, bad, error, format, delimiter }. `error` set ⇒ the list must not be used.
+export function parseCsv(text, sep) {
+  // RFC 4180 records with line numbers; quotes may contain sep, CR/LF and "" escapes. Bad records are returned, not fixed.
+  const recs = [], bad = [];
+  let i = 0, line = 1;
+  const n = text.length;
+  while (i < n) {
+    const startLine = line, fields = [];
+    let field = "", err = "", done = false;
+    while (!done) {
+      if (i < n && text[i] === '"' && field === "") {
+        i++; let closed = false;
+        while (i < n) {
+          const c = text[i];
+          if (c === '"') { if (text[i + 1] === '"') { field += '"'; i += 2; continue; } i++; closed = true; break; }
+          if (c === "\n") line++;
+          field += c; i++;
+        }
+        if (!closed) { err = "незакриті лапки"; i = n; done = true; break; }
+        if (i < n && text[i] !== sep && text[i] !== "\r" && text[i] !== "\n") {
+          err = "символи після закривальних лапок";
+          while (i < n && text[i] !== "\n") i++;
+        }
+      } else {
+        while (i < n && text[i] !== sep && text[i] !== "\r" && text[i] !== "\n") {
+          if (text[i] === '"' && !err) err = "лапки всередині значення без обрамлення";
+          field += text[i++];
+        }
+      }
+      fields.push(field); field = "";
+      if (i >= n) { done = true; break; }
+      if (text[i] === sep) { i++; if (i >= n) { fields.push(""); done = true; } continue; }
+      if (text[i] === "\r") i++;
+      if (text[i] === "\n") { i++; line++; }
+      done = true;
+    }
+    if (err) bad.push({ line: startLine, reason: err });
+    else recs.push({ line: startLine, fields });
   }
-  return { skus: out, duplicates: dup };
+  return { recs, bad };
 }
 
-// Match a file to a SKU. With a list: longest SKU that the file stem starts with, followed by end or a separator.
-// Without a list: the stem minus a trailing view suffix ("_2", "-3", " (1)", "_b").
-export function matchSku(fileName, skus) {
-  const st = stem(fileName).normalize("NFC");
-  const low = st.toLowerCase();
-  if (skus && skus.length) {
-    const cands = [];
-    for (const s of skus) {
-      const k = s.normalize("NFC").toLowerCase();
-      if (low === k || (low.startsWith(k) && /^[ _.\-(]/.test(low.slice(k.length)))) cands.push(s);
-    }
-    if (!cands.length) return null;
-    cands.sort((a, b) => b.length - a.length);
-    const best = cands[0];
-    return { sku: best, view: viewIndex(st.slice(best.length)), candidates: cands, caseDiffers: !st.startsWith(best.normalize("NFC")) };
+export const countLines = t => { let n = 1; for (let i = 0; i < t.length; i++) if (t.charCodeAt(i) === 10) n++; return n; };
+export function parseSkuList(text, format = "txt") {
+  const res = { format, delimiter: null, skus: [], duplicates: [], caseVariants: [], empty: [], bad: [], error: "" };
+  let t = String(text ?? "").replace(/^\ufeff/, "");
+  if (!t.trim()) return res;
+  // limits are checked before any parsing
+  if (new TextEncoder().encode(t).length > LIMITS.maxSkuBytes) { res.error = `список більший за ${LIMITS.maxSkuBytes / 1048576} МБ`; return res; }
+  if (countLines(t) > LIMITS.maxSkuRows) { res.error = `у списку більше ${LIMITS.maxSkuRows} рядків`; return res; }
+  const exact = new Set(), folded = new Map();
+  const add = (raw, line) => {
+    const v = raw.normalize("NFC").trim();
+    if (!v) { res.empty.push(line); return; }
+    if (exact.has(v)) { res.duplicates.push(v); return; }
+    const k = v.toLowerCase();
+    if (folded.has(k)) res.caseVariants.push([folded.get(k), v]); else folded.set(k, v);
+    exact.add(v); res.skus.push(v);
+  };
+  if (format === "txt") {
+    const lines = t.split(/\r\n|\n|\r/);
+    while (lines.length && lines[lines.length - 1].trim() === "") lines.pop();
+    lines.forEach((l, k) => add(l, k + 1));
+    return res;
   }
-  let base = st.replace(VIEW_SUFFIX, "").trim();
-  if (!base) base = st;
-  return { sku: base, view: viewIndex(st.slice(base.length)), candidates: [base], caseDiffers: false };
+  if (format !== "csv") { res.error = "невідомий формат списку"; return res; }
+  const headerEnd = t.search(/\r|\n/);
+  const header = headerEnd < 0 ? t : t.slice(0, headerEnd);
+  const hits = [";", ",", "\t"].filter(sep => {
+    const h = parseCsv(header, sep);
+    return h.recs.length === 1 && h.recs[0].fields.filter(f => f.trim().toLowerCase() === "sku").length === 1;
+  });
+  if (!hits.length) { res.error = "у першому рядку CSV немає колонки «sku» — додайте заголовок або оберіть формат «один SKU на рядок»"; return res; }
+  // "sku" alone (one column) matches every delimiter; then all hits agree and any is fine only if no data row contains a delimiter.
+  const single = hits.length > 1 && header.trim().toLowerCase().replace(/^"|"$/g, "") === "sku";
+  if (hits.length > 1 && !single) { res.error = "неоднозначний CSV: не можна визначити роздільник"; return res; }
+  let sep = hits[0];
+  if (single) {
+    const used = [";", ",", "\t"].filter(d => parseCsv(t, d).recs.slice(1).some(r => r.fields.length > 1));
+    if (used.length > 1) { res.error = "неоднозначний CSV: у рядках трапляються різні роздільники"; return res; }
+    if (used.length === 1) { res.error = `неоднозначний CSV: заголовок має одну колонку, а рядки містять «${used[0] === "\t" ? "TAB" : used[0]}» — візьміть значення в лапки або додайте назви колонок`; return res; }
+  }
+  res.delimiter = sep;
+  const { recs, bad } = parseCsv(t, sep);
+  res.bad = bad;
+  if (!recs.length || recs[0].line !== 1) { res.error = "некоректний заголовок CSV"; return res; }
+  const cols = recs[0].fields.length, idx = recs[0].fields.findIndex(f => f.trim().toLowerCase() === "sku");
+  for (const r of recs.slice(1)) {
+    if (r.fields.length === 1 && r.fields[0].trim() === "") continue; // blank line
+    if (r.fields.length !== cols) { res.bad.push({ line: r.line, reason: `очікувалось колонок: ${cols}, є: ${r.fields.length}` }); continue; }
+    add(r.fields[idx], r.line);
+  }
+  res.bad.sort((a, b) => a.line - b.line);
+  return res;
+}
+
+// ---------- matching a file to a SKU.
+// match: "exact"      file stem == SKU (case-sensitive)
+//        "prefix"     stem = SKU + separator + view ("_2", "-3", " (1)", ".b"); among several such SKUs the one whose remainder
+//                     is a single view token wins; otherwise REVIEW
+//        "normalized" same, but only after case folding; accepted only when unique and the list has no case variant of it
+//        "review"     several SKUs remain possible → not exported, user must rename the file or fix the list
+//        "inferred"   no list: SKU guessed from the file name (an assumption, reported as such)
+//        null         no SKU fits
+const SEP = /^[ _.\-(]/;
+const VIEW_TOKEN = /^(?:[ _.\-]+(?:\d{1,3}|[a-z])|\s*\(\d{1,3}\))$/i;
+export function matchSku(fileName, skus) {
+  const st = stem(fileName).normalize("NFC").trim();
+  if (!(skus && skus.length)) {
+    let base = st.replace(VIEW_SUFFIX, "").trim();
+    if (!base) base = st;
+    return { sku: base, view: viewIndex(st.slice(base.length)), match: "inferred", candidates: [base] };
+  }
+  const find = fold => {
+    const S = fold ? st.toLowerCase() : st, exact = [], pre = [];
+    for (const s of skus) {
+      const k = fold ? s.normalize("NFC").toLowerCase() : s.normalize("NFC");
+      if (S === k) exact.push(s);
+      else if (S.startsWith(k) && SEP.test(S.slice(k.length))) pre.push(s);
+    }
+    return { exact, pre };
+  };
+  const pick = (cands, kind) => {
+    if (cands.length === 1) return { sku: cands[0], view: viewIndex(st.slice(cands[0].length)), match: kind, candidates: cands };
+    const clean = cands.filter(s => VIEW_TOKEN.test(st.slice(s.length)));
+    if (clean.length === 1) return { sku: clean[0], view: viewIndex(st.slice(clean[0].length)), match: kind, candidates: cands };
+    return { sku: null, view: 0, match: "review", candidates: cands.sort((a, b) => b.length - a.length) };
+  };
+  const a = find(false);
+  if (a.exact.length) return { sku: a.exact[0], view: 0, match: "exact", candidates: a.exact };
+  if (a.pre.length) return pick(a.pre, "prefix");
+  const b = find(true);
+  const all = [...b.exact, ...b.pre];
+  if (!all.length) return null;
+  if (b.exact.length > 1) return { sku: null, view: 0, match: "review", candidates: b.exact };
+  if (b.exact.length === 1) return { sku: b.exact[0], view: 0, match: "normalized", candidates: b.exact };
+  const r = pick(b.pre, "normalized");
+  // a case-only match must not pick between case variants of the same SKU
+  if (r.sku && skus.some(s => s !== r.sku && s.toLowerCase() === r.sku.toLowerCase())) return { sku: null, view: 0, match: "review", candidates: skus.filter(s => s.toLowerCase() === r.sku.toLowerCase()) };
+  return r;
 }
 function viewIndex(rest) { const m = String(rest).match(/(\d{1,3})/); return m ? +m[1] : (rest.trim() ? 500 : 0); }
 
-// Decide SKU first, then duplicates WITHIN a SKU. Identical bytes under different SKUs are kept and reported.
-// recs: [{id, name, hash}] (unreadable ones already removed by the caller). Returns per-id decisions + notes.
+// Decide SKU first, then duplicates WITHIN a SKU (exact, case-sensitive SKU key). Identical bytes under different SKUs are kept.
+// recs: [{id, name, hash}] (unreadable ones already removed by the caller).
 export function classify(recs, skuList) {
   const useList = !!(skuList && skuList.length);
-  const out = new Map(), notes = [], ambiguous = [], caseMerged = [], crossSku = [];
-  const firstBySkuHash = new Map(), skusByHash = new Map(), spellings = new Map();
+  const out = new Map(), review = [], normalized = [], inferred = [], crossSku = [];
+  const firstBySkuHash = new Map(), skusByHash = new Map();
   for (const r of recs) {
     const m = matchSku(r.name, useList ? skuList : null);
-    if (!m) { out.set(r.id, { status: "unmatched" }); continue; }
-    if (m.candidates.length > 1) ambiguous.push({ file: r.name, chosen: m.sku, candidates: m.candidates });
-    const key = m.sku.normalize("NFC").toLowerCase();
-    if (!useList) { if (!spellings.has(key)) spellings.set(key, new Set()); spellings.get(key).add(m.sku); }
-    const dk = key + "\u0000" + r.hash;
-    if (firstBySkuHash.has(dk)) { out.set(r.id, { status: "duplicate", sku: m.sku, dupOf: firstBySkuHash.get(dk) }); continue; }
+    if (!m) { out.set(r.id, { status: "unmatched", match: "" }); continue; }
+    if (m.match === "review") { review.push({ file: r.name, candidates: m.candidates }); out.set(r.id, { status: "review", match: "review", candidates: m.candidates }); continue; }
+    if (m.match === "normalized") normalized.push({ file: r.name, sku: m.sku });
+    if (m.match === "inferred") inferred.push({ file: r.name, sku: m.sku });
+    const dk = m.sku + "\u0000" + r.hash;
+    if (firstBySkuHash.has(dk)) { out.set(r.id, { status: "duplicate", sku: m.sku, match: m.match, dupOf: firstBySkuHash.get(dk) }); continue; }
     firstBySkuHash.set(dk, r.name);
     if (!skusByHash.has(r.hash)) skusByHash.set(r.hash, new Map());
-    const per = skusByHash.get(r.hash); if (!per.has(key)) per.set(key, { sku: m.sku, file: r.name });
-    out.set(r.id, { status: "queued", sku: m.sku, view: m.view });
+    const per = skusByHash.get(r.hash); if (!per.has(m.sku)) per.set(m.sku, { sku: m.sku, file: r.name });
+    out.set(r.id, { status: "queued", sku: m.sku, view: m.view, match: m.match });
   }
   for (const [, per] of skusByHash) if (per.size > 1) crossSku.push([...per.values()]);
-  for (const [, set] of spellings) if (set.size > 1) caseMerged.push([...set]);
-  // without a list, use one spelling per SKU (the first seen) so output names are stable
-  if (!useList) for (const d of out.values()) if (d.sku) d.sku = [...spellings.get(d.sku.normalize("NFC").toLowerCase())][0];
-  return { decisions: out, ambiguous, caseMerged, crossSku };
+  return { decisions: out, review, normalized, inferred, crossSku };
 }
 
 // Assign stable output names: SKU_1, SKU_2… ordered by view index then original name.
-// SKUs are grouped case-insensitively. Different SKUs whose safe file names collide (e.g. "AB 1" and "AB_1" both → "AB_1",
+// SKUs are grouped exactly (case-sensitive). Different SKUs whose safe file names collide (e.g. "AB 1" and "AB_1" both → "AB_1",
 // "A/B" and "A:B" both → "A_B") get a "__2" suffix and are reported as name conflicts — nothing is silently overwritten.
 export function planNames(items) {
-  // items: [{id, sku, view, name}]
+  // items: [{id, sku, view, name}] — grouped by the exact SKU; case-only differences collide below and get "__2"
   const bySku = new Map();
-  for (const it of items) { const k = it.sku.toLowerCase(); if (!bySku.has(k)) bySku.set(k, []); bySku.get(k).push(it); }
+  for (const it of items) { const k = it.sku; if (!bySku.has(k)) bySku.set(k, []); bySku.get(k).push(it); }
   const usedBase = new Map(), conflicts = [], plan = new Map();
   for (const list of bySku.values()) {
     const sku = list[0].sku;
@@ -145,8 +254,8 @@ export function planNames(items) {
 // ---------- report
 export function buildReport({ files, skuList, results, settings }) {
   // files: [{id,name,size,hash,status,reason,sku,dupOf,hasAlpha,orientation,width,height}]
-  const matched = new Set(files.filter(f => f.sku && f.status === "ok").map(f => f.sku.toLowerCase()));
-  const missing = (skuList || []).filter(s => !matched.has(s.toLowerCase()));
+  const matched = new Set(files.filter(f => f.sku && f.status === "ok").map(f => f.sku));
+  const missing = (skuList || []).filter(s => !matched.has(s));
   return {
     tool: "YuVi Product Photo", version: VERSION, createdAt: new Date().toISOString(),
     settings,
@@ -156,6 +265,9 @@ export function buildReport({ files, skuList, results, settings }) {
       duplicates: files.filter(f => f.status === "duplicate").length,
       unreadable: files.filter(f => f.status === "unreadable").length,
       unmatched: files.filter(f => f.status === "unmatched").length,
+      review: files.filter(f => f.status === "review").length,
+      inferredSku: files.filter(f => f.status === "ok" && f.match === "inferred").length,
+      normalizedSku: files.filter(f => f.status === "ok" && f.match === "normalized").length,
       skipped: files.filter(f => f.status === "skipped").length,
       possiblyTruncated: files.filter(f => f.status === "ok" && f.truncated).length,
       failed: files.filter(f => f.status === "failed").length,
@@ -163,7 +275,7 @@ export function buildReport({ files, skuList, results, settings }) {
       outputFiles: results.length,
     },
     missingSkus: missing,
-    files: files.map(f => ({ name: f.name, size: f.size, status: f.status, reason: f.reason || "", sku: f.sku || "", duplicateOf: f.dupOf || "",
+    files: files.map(f => ({ name: f.name, size: f.size, status: f.status, reason: f.reason || "", sku: f.sku || "", match: f.match || "", candidates: f.candidates || [], duplicateOf: f.dupOf || "",
       width: f.width || 0, height: f.height || 0, exifOrientation: f.orientation || 1, transparent: !!f.hasAlpha, possiblyTruncated: !!f.truncated, sizeCheckedBeforeDecode: !!f.headerSize, outputs: f.outputs || [] })),
   };
 }
@@ -180,10 +292,10 @@ export function csvCell(v, sep = ";") {
   return needQuote ? `"${s.replace(/"/g, '""')}"` : s;
 }
 export function reportCsv(rep, sep = ";") {
-  const rows = [["file", "status", "reason", "sku", "duplicate_of", "width", "height", "exif_orientation", "transparent", "outputs"]];
-  for (const f of rep.files) rows.push([f.name, f.status, f.reason, f.sku, f.duplicateOf, f.width, f.height, f.exifOrientation, f.transparent ? "yes" : "no", f.outputs.join(" | ")]);
-  for (const s of rep.missingSkus) rows.push(["", "missing_sku", "no photo for this SKU", s, "", "", "", "", "", ""]);
-  for (const n of rep.issues || []) rows.push([n.file || "", n.type, n.text, n.sku || "", "", "", "", "", "", ""]);
+  const rows = [["file", "status", "reason", "sku", "sku_match", "duplicate_of", "width", "height", "exif_orientation", "transparent", "outputs"]];
+  for (const f of rep.files) rows.push([f.name, f.status, f.reason, f.sku, f.match, f.duplicateOf, f.width, f.height, f.exifOrientation, f.transparent ? "yes" : "no", f.outputs.join(" | ")]);
+  for (const s of rep.missingSkus) rows.push(["", "missing_sku", "no photo for this SKU", s, "", "", "", "", "", "", ""]);
+  for (const n of rep.issues || []) rows.push([n.file || "", n.type, n.text, n.sku || "", "", "", "", "", "", "", ""]);
   return "\ufeff" + rows.map(r => r.map(c => csvCell(c, sep)).join(sep)).join("\r\n") + "\r\n";
 }
 

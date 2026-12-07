@@ -14,13 +14,25 @@ Contract: `yuvi.mp/v0.1` (proposal, coordinator threads YUVI-MP-COORD-001/002). 
   for JPG it is flattened onto the chosen colour (white by default).
 - EXIF orientation 1–8: at start the page checks with a tiny test image whether the browser applies EXIF on decode;
   if it does not, the tool rotates/mirrors itself. Both paths are tested for all 8 orientations.
-- SKU binding: with a SKU list (one per line or CSV, first column) a file matches the longest SKU it starts with, followed by end or a separator
-  (`ABC-12_3.jpg`, `abc-12 (3).png` → `ABC-12`; `ABC-123.jpg` does not match `ABC-12`). Without a list only `_<n>`, `_<letter>` and ` (<n>)`
-  are treated as a view suffix, so hyphens and digits inside SKUs survive.
+- SKU binding (R3). The SKU list format is chosen explicitly and never guessed:
+  - **TXT** — one line = one SKU (commas and semicolons are part of the SKU), BOM removed, empty lines reported.
+  - **CSV** — RFC 4180 (quoted delimiters, `""` escapes, quoted newlines, BOM). The first record must be a header with exactly one
+    `sku` column; the delimiter is the one of `;` `,` TAB that yields it. No header, two possible delimiters or a one-column header with
+    delimiters in the rows → the list is refused and the run is blocked. Bad records (unclosed/stray quotes, wrong column count) and empty
+    SKU cells are skipped and reported with line numbers. A `.csv` upload selects CSV, `.txt` selects TXT; typed text defaults to TXT.
+  - Limits before parsing: 5 MB, 50 000 rows (yuvi.mp/v0.1 §5).
+  - SKUs are case-sensitive: `ABC` and `abc` are two SKUs (reported as case variants). Exact repeats are reported.
+- Matching, shown per file in the `sku_match` column:
+  `exact` (stem = SKU) → `prefix` (SKU + separator + view: `ABC-12_3.jpg`, `ABC-12 (3).png`; among several prefixes the one whose
+  remainder is a single view token wins) → `normalized` (case-insensitive only, accepted when unique and the list has no case variant)
+  → `review` (several SKUs remain possible: **not exported**, listed as REVIEW until the file is renamed or the list is fixed).
+  `ABC-123.jpg` does not match `ABC-12`. An exact match is never ambiguous because a shorter SKU is its prefix.
+- Without a list the SKU is **inferred** from the file name (only `_<n>`, `_<letter>`, ` (<n>)` are view suffixes, so hyphens and digits
+  survive). It is an assumption, not a verified article number: marked `inferred` in the report, counted separately and listed on screen.
 - Output names: `<WxH>/<SKU>_<n>.<ext>`, views ordered by their number. File names are made safe for Windows/macOS/Linux; when two SKUs
   produce the same safe name (`SKU 600` and `SKU_600`), the second gets `__2` and the conflict is reported. Nothing is overwritten.
 - Report (on screen, `report.csv` with BOM and `;`, `report.json`): exported, exact duplicates (SHA-256 of the file bytes; skipped),
-  unreadable files, files without SKU, SKUs without photos, name conflicts, files that look truncated, transparency, EXIF orientation.
+  unreadable files, files without SKU, REVIEW files with candidate SKUs, inferred and case-insensitive matches, SKU list problems, SKUs without photos, name conflicts, files that look truncated, transparency, EXIF orientation.
 - ZIP: store-only (images are already compressed), UTF-8 names, CRC-32, assembled from Blob parts.
 
 ## What it does not do
@@ -49,7 +61,7 @@ and bitmaps closed right after use. Agreed with the coordinator (contract yuvi.m
 - Each photo is committed in **all** chosen sizes or not at all: an error, cancel or the result limit never leaves a partial photo in the ZIP.
   After cancel or the limit the result is marked partial and the ZIP name ends with `-partial`.
 - SKU is decided first; duplicates (SHA-256) are only skipped **within one SKU**. Identical photos under different SKUs are kept and reported.
-  Ambiguous matches (`ABC-1-2.jpg` fits `ABC` and `ABC-1`) and SKUs differing only by case are reported.
+  Duplicates are per exact SKU; different spellings by case are never merged without a user policy.
 - CSV cells whose first visible character (after spaces, NBSP or control characters) is `= + - @` (or full-width) get a `'` prefix,
   except plain numbers; quoting follows RFC 4180 and is checked with Python's `csv` reader.
 

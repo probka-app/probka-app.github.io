@@ -50,18 +50,26 @@ test("parseSize", () => {
 });
 
 test("SKU list parsing: lines, CSV, header, duplicates", () => {
-  const r = E.parseSkuList("sku;name\nABC-1;Mug\n\"XYZ 2\",Cup\nabc-1\n\n  Q-9  \n");
-  assert.deepEqual(r.skus, ["ABC-1", "XYZ 2", "Q-9"]);
-  assert.deepEqual(r.duplicates, ["abc-1"]);
+  // R3 CHANGE: format is explicit; case variants are separate SKUs (reported), not duplicates. Old input was a mix of
+  // CSV and plain lines — exactly the "guess the format" behaviour R3 forbids.
+  const t = E.parseSkuList("ABC-1\nXYZ 2\nabc-1\n\n  Q-9  \nABC-1\n", "txt");
+  assert.deepEqual(t.skus, ["ABC-1", "XYZ 2", "abc-1", "Q-9"]);
+  assert.deepEqual(t.duplicates, ["ABC-1"]);
+  assert.deepEqual(t.caseVariants, [["ABC-1", "abc-1"]]);
+  assert.deepEqual(t.empty, [4]);
+  const c = E.parseSkuList("sku;name\nABC-1;Mug\n\"XYZ 2\";Cup\n", "csv");
+  assert.deepEqual([c.skus, c.delimiter, c.error], [["ABC-1", "XYZ 2"], ";", ""]);
 });
-test("matchSku with list: longest prefix + separator, case-insensitive", () => {
+test("matchSku with list: exact > prefix > case-insensitive; separator required", () => {
+  // R3 CHANGE: case-sensitive first; a case-only match is labelled "normalized"; real ambiguity is "review", not "longest wins".
   const list = ["ABC-1", "ABC-12", "X"];
   const m = E.matchSku("abc-12_3.JPG", list);
-  assert.deepEqual([m.sku, m.view, m.candidates], ["ABC-12", 3, ["ABC-12"]]);
+  assert.deepEqual([m.sku, m.view, m.match, m.candidates], ["ABC-12", 3, "normalized", ["ABC-12"]]);
   const a = E.matchSku("ABC-1 (2).png", list);
-  assert.deepEqual([a.sku, a.view], ["ABC-1", 2]);
-  assert.deepEqual([E.matchSku("ABC-1.jpg", list).sku, E.matchSku("ABC-1.jpg", list).view], ["ABC-1", 0]);
-  assert.deepEqual(E.matchSku("ABC-1-2.jpg", ["ABC", "ABC-1"]).candidates, ["ABC-1", "ABC"]);   // ambiguous: both fit
+  assert.deepEqual([a.sku, a.view, a.match], ["ABC-1", 2, "prefix"]);
+  assert.deepEqual([E.matchSku("ABC-1.jpg", list).sku, E.matchSku("ABC-1.jpg", list).view, E.matchSku("ABC-1.jpg", list).match], ["ABC-1", 0, "exact"]);
+  const two = E.matchSku("ABC-1-2.jpg", ["ABC", "ABC-1"]);   // "-2" is a view of ABC-1; "-1-2" is not a single view of ABC
+  assert.deepEqual([two.sku, two.match, two.candidates], ["ABC-1", "prefix", ["ABC", "ABC-1"]]);
   assert.equal(E.matchSku("ABC-123.jpg", list), null);       // not ABC-12 / ABC-1: next char is a digit
   assert.equal(E.matchSku("holiday.jpg", list), null);
   assert.equal(E.matchSku("folder/sub/X_1.jpg", list).sku, "X");
@@ -88,12 +96,15 @@ test("classify: SKU first, duplicates only within one SKU; identical photos of d
   assert.equal(r.crossSku.length, 1);
   assert.deepEqual(r.crossSku[0].map(x => x.sku).sort(), ["A", "B"]);
 });
-test("classify reports ambiguous matches and case-only SKU differences", () => {
-  const amb = E.classify([{ id: 1, name: "ABC-1-2.jpg", hash: "x" }], ["ABC", "ABC-1"]);
-  assert.deepEqual(amb.ambiguous, [{ file: "ABC-1-2.jpg", chosen: "ABC-1", candidates: ["ABC-1", "ABC"] }]);
+test("classify: REVIEW for real ambiguity, normalized and inferred are reported, case is never merged", () => {
+  // R3 CHANGE: was "longest prefix chosen" + "case spellings merged"; both are now forbidden without a user policy.
+  const amb = E.classify([{ id: 1, name: "ABC-1-front_x.jpg", hash: "x" }], ["ABC", "ABC-1"]);
+  assert.deepEqual(amb.review, [{ file: "ABC-1-front_x.jpg", candidates: ["ABC-1", "ABC"] }]);
+  assert.equal(amb.decisions.get(1).status, "review");
   const cs = E.classify([{ id: 1, name: "abc_1.jpg", hash: "x" }, { id: 2, name: "ABC_2.jpg", hash: "y" }], null);
-  assert.deepEqual(cs.caseMerged, [["abc", "ABC"]]);
-  assert.equal(cs.decisions.get(2).sku, "abc");   // one spelling per SKU
+  assert.deepEqual([cs.decisions.get(1).sku, cs.decisions.get(2).sku], ["abc", "ABC"]);
+  assert.deepEqual(cs.inferred.map(i => i.sku), ["abc", "ABC"]);
+  assert.ok([...cs.decisions.values()].every(d => d.match === "inferred"));
 });
 test("safeName removes unsafe characters and reserved Windows names", () => {
   assert.equal(E.safeName("A/B:C*?"), "A_B_C");
@@ -113,8 +124,9 @@ test("planNames numbers views and resolves name conflicts without overwriting", 
   ]);
   assert.equal(plan.get(1), "SKU_600_1");
   assert.equal(plan.get(2), "SKU_600__2_1");
-  assert.equal(conflicts.length, 1);
-  assert.deepEqual([plan.get(5), plan.get(4), plan.get(3)], ["A_1", "A_2", "A_3"]);  // same SKU, case-insensitive
+  assert.equal(conflicts.length, 2);
+  // R3 CHANGE: "A" and "a" are different SKUs; their names collide on case-insensitive disks, so "a" gets "__2" and a conflict.
+  assert.deepEqual([plan.get(5), plan.get(3), plan.get(4)], ["A_1", "A_2", "a__2_1"]);
   const names = [...plan.values()].map(s => s.toLowerCase());
   assert.equal(new Set(names).size, names.length);
 });
@@ -249,4 +261,83 @@ print(z.infolist()[0].date_time)`, p]).toString().trim().split("\n");
 });
 test("ZIP refuses duplicate entry names (case-insensitive) instead of overwriting", () => {
   assert.throws(() => E.zipBytes([{ name: "a/X.jpg", data: new Uint8Array(1) }, { name: "a/x.jpg", data: new Uint8Array(1) }]), /duplicate/);
+});
+
+// ---------- R3: SKU list parsing class (quotes, escaped quotes, BOM, bad records, empty values), no format guessing
+test("R3 CSV: quoted delimiter is kept — SKU;name / \"AB,12\";Item → AB,12 (independent counterexample)", () => {
+  const r = E.parseSkuList('SKU;name\n"AB,12";Item', "csv");
+  assert.deepEqual([r.skus, r.error, r.delimiter], [["AB,12"], "", ";"]);
+  // the same with "," as the delimiter: a quoted ";" and "," survive
+  assert.deepEqual(E.parseSkuList('sku,name\n"AB,12",Item\n"C;D",x', "csv").skus, ["AB,12", "C;D"]);
+  // typographic quotes are not CSV quotes: kept literally, never cut at the comma
+  assert.deepEqual(E.parseSkuList("SKU;name\n”AB,12”;Item", "csv").skus, ["”AB,12”"]);
+});
+test("R3 CSV: escaped quotes, CRLF, quoted newline, BOM, TAB, sku column not first", () => {
+  const r = E.parseSkuList('﻿name;SKU;price\r\nMug;"A""B";1\r\nCup;"X\nY";2\r\n', "csv");
+  assert.deepEqual([r.skus, r.bad, r.error], [['A"B', "X\nY"], [], ""]);
+  assert.deepEqual(E.parseSkuList("sku\tname\nT-1\tTea\n", "csv").skus, ["T-1"]);
+  assert.deepEqual(E.parseSkuList("﻿ABC\n", "txt").skus, ["ABC"]);   // BOM never becomes part of a SKU
+});
+test("R3 CSV: bad records and empty values are skipped and reported with line numbers, never repaired", () => {
+  const r = E.parseSkuList('sku;name\nOK-1;a\n"BAD;b\nOK-2;c', "csv");
+  assert.deepEqual(r.skus, ["OK-1"]);                                     // unclosed quote swallows the rest: reported
+  assert.deepEqual(r.bad.map(b => b.line), [3]);
+  const q = E.parseSkuList('sku;name\nA"B;x\n"C"D;y\nE;1;extra\nF\n;empty\n"";e2\nG;ok\n', "csv");
+  assert.deepEqual(q.skus, ["G"]);
+  assert.deepEqual(q.bad.map(b => b.line), [2, 3, 4, 5]);
+  assert.deepEqual(q.empty, [6, 7]);
+});
+test("R3 CSV: ambiguous or header-less files are rejected, not guessed", () => {
+  assert.match(E.parseSkuList("ABC;1\nDEF;2", "csv").error, /колонки «sku»/);        // no header
+  assert.match(E.parseSkuList("sku\nA;1\nB,2", "csv").error, /неоднозначний/);      // one-column header, mixed delimiters in rows
+  assert.match(E.parseSkuList("sku\nA;1\n", "csv").error, /неоднозначний/);         // one-column header, rows have ";"
+  assert.match(E.parseSkuList("sku;sku\nA;B", "csv").error, /колонки «sku»/);       // two sku columns
+  assert.deepEqual(E.parseSkuList("sku\nA\nB\n", "csv").skus, ["A", "B"]);          // one column, no delimiters: fine
+  assert.match(E.parseSkuList("A", "xlsx").error, /формат/);
+  // TXT: one line = one SKU, commas and semicolons are part of the SKU
+  assert.deepEqual(E.parseSkuList("AB,12\nC;D\nsku\n", "txt").skus, ["AB,12", "C;D", "sku"]);
+});
+test("R3 SKU list limits are checked before parsing: 5 MB, 50 000 rows", () => {
+  assert.equal(E.LIMITS.maxSkuBytes, 5 * 1048576); assert.equal(E.LIMITS.maxSkuRows, 50000);
+  assert.match(E.parseSkuList(Array.from({ length: 50001 }, (_, i) => "S" + i).join("\n"), "txt").error, /50000 рядків/);
+  assert.equal(E.parseSkuList(Array.from({ length: 50000 }, (_, i) => "S" + i).join("\n"), "txt").skus.length, 50000);
+  assert.match(E.parseSkuList("x".repeat(5 * 1048576 + 1), "txt").error, /МБ/);
+  const m = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url)));
+  const sku = m.inputs.find(i => /csv/.test(i.kind));
+  assert.deepEqual([sku.max_bytes, sku.max_rows], [5242880, 50000]);
+});
+test("R3 matching: exact never ambiguous because of a shorter prefix; case variants never merged", () => {
+  // independent counterexamples from the R3 audit
+  const e = E.matchSku("ABC-1.jpg", ["ABC", "ABC-1"]);
+  assert.deepEqual([e.sku, e.match], ["ABC-1", "exact"]);
+  const c = E.classify([{ id: 1, name: "ABC-1.jpg", hash: "x" }], ["ABC", "ABC-1"]);
+  assert.deepEqual([c.decisions.get(1).status, c.review.length], ["queued", 0]);
+  // list has ABC and abc: each exact spelling goes to its own SKU; a third spelling needs REVIEW
+  const L = E.parseSkuList("ABC\nabc", "txt").skus;
+  assert.deepEqual(L, ["ABC", "abc"]);
+  assert.equal(E.matchSku("abc_1.jpg", L).sku, "abc");
+  assert.equal(E.matchSku("ABC_1.jpg", L).sku, "ABC");
+  const r = E.matchSku("Abc_1.jpg", L);
+  assert.deepEqual([r.sku, r.match, r.candidates.sort()], [null, "review", ["ABC", "abc"]]);
+  // duplicates are per exact SKU: the same bytes as ABC_1 and abc_1 are both kept
+  const d = E.classify([{ id: 1, name: "ABC_1.jpg", hash: "h" }, { id: 2, name: "abc_1.jpg", hash: "h" }], L);
+  assert.deepEqual([d.decisions.get(1).status, d.decisions.get(2).status, d.crossSku.length], ["queued", "queued", 1]);
+  // a unique case-insensitive match is accepted but labelled
+  assert.equal(E.matchSku("sku-9_2.png", ["SKU-9"]).match, "normalized");
+});
+test("R3 without a list SKUs are inferred and reported as assumptions; missing SKUs are exact", () => {
+  const m = E.matchSku("IMG_0042.jpg", null);
+  assert.deepEqual([m.sku, m.match], ["IMG_0042", "inferred"]);
+  const files = [
+    { name: "IMG_0042.jpg", status: "ok", sku: "IMG_0042", match: "inferred", outputs: ["1000x1000/IMG_0042_1.jpg"] },
+    { name: "x.jpg", status: "review", match: "review", candidates: ["=A", "A-1"], reason: "", outputs: [] },
+    { name: "abc_1.jpg", status: "ok", sku: "abc", match: "exact", outputs: ["1000x1000/abc_1.jpg"] },
+  ];
+  const rep = E.buildReport({ files, skuList: ["ABC", "abc"], results: [1, 2], settings: {} });
+  assert.deepEqual(rep.missingSkus, ["ABC"]);
+  assert.deepEqual([rep.counts.inferredSku, rep.counts.review, rep.counts.exported], [1, 1, 2]);
+  assert.deepEqual(rep.files.map(f => f.match), ["inferred", "review", "exact"]);
+  const csv = E.reportCsv(rep);
+  assert.match(csv, /;sku_match;/);
+  assert.match(csv, /IMG_0042\.jpg;ok;;IMG_0042;inferred;/);
 });
