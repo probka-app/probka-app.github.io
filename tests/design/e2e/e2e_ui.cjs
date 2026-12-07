@@ -63,7 +63,7 @@ const MEASURE = () => {
   await pg.goto(`${BASE}/preview/choice.html?yv=d`);
   await pg.click(".pv-card >> nth=1"); const det = await pg.locator(".pv-detail summary").textContent(); await pg.click(".pv-detail summary");
   P("choice/details shows pluses and minuses", (await pg.locator(".pv-detail li").count()) >= 2, { summary: det });
-  await pg.click("text=Ще варіанти"); P("choice/more variants -> 8", (await pg.locator(".pv-card").count()) === 8, {});
+  await pg.click("text=Ще варіанти"); P("choice/more variants -> next batch of 4 (R3: never 8 at once)", (await pg.locator(".pv-card").count()) === 4, {});
   await pg.screenshot({ path: `${OUT}/choice_details_more_d.png`, fullPage: true });
   await pg.click("text=Доручити системі"); P("choice/delegate picks recommended", (await pg.locator('.pv-card[aria-pressed=true] .pv-rec').count()) === 1, {});
   await pg.click(".yv-seg label:has-text('Pro')"); P("choice/pro shows sliders", (await pg.locator(".pv-pro input[type=range]").count()) > 0, {});

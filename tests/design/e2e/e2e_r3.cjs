@@ -53,14 +53,15 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
   P("global/draft visible while editing", (await hd()) === "rgb(163, 163, 163)", {});
   await p.click(".ed-fab"); await p.waitForTimeout(200);
   P("global/draft not shown outside the editor", (await hd()) === "rgb(255, 255, 255)", {});
+  // the same tab (the synthetic store lives in this tab's sessionStorage, like one signed-in session)
   for (const page of ["/s/owner/", "/s/"]) {
-    const q = await open(c2, page); await q.waitForTimeout(200);
-    const col = await q.evaluate(() => [...document.querySelectorAll('[data-type="heading"]')].map(e => getComputedStyle(e).color));
-    P(`global/other page ${page} keeps the approved design`, col.every(x => x === "rgb(255, 255, 255)"), { headings: col });
-    if (page === "/s/owner/") { await edit(q); await q.waitForSelector("[data-gdraft]", { timeout: 5000 }).catch(() => {}); await q.waitForTimeout(200); const col2 = await q.$eval('[data-cid="h"]', e => getComputedStyle(e).color);
-      P("global/draft shown on another page only in edit mode, with a note", col2 === "rgb(163, 163, 163)" && (await q.locator("[data-gdraft]").count()) === 1, {}); }
-    await q.close();
+    await p.goto(BASE + page); await p.waitForSelector(".ed-fab"); await p.waitForTimeout(200);
+    const col = await p.evaluate(() => [...document.querySelectorAll('[data-type="heading"]')].map(e => getComputedStyle(e).color));
+    P(`global/other page ${page} keeps the approved design`, (page === "/s/" || col.length > 0) && col.every(x => x === "rgb(255, 255, 255)"), { headings: col, kvKeys: Object.keys(await kv(p)) });
+    if (page === "/s/owner/") { await edit(p); await p.waitForSelector("[data-gdraft]", { timeout: 5000 }).catch(() => {}); await p.waitForTimeout(200); const col2 = await p.$eval('[data-cid="h"]', e => getComputedStyle(e).color);
+      P("global/draft shown on another page only in edit mode, with a note", col2 === "rgb(163, 163, 163)" && (await p.locator("[data-gdraft]").count()) === 1, { col2 }); }
   }
+  await p.goto(BASE + "/s/account/"); await p.waitForSelector(".ed-fab"); await p.waitForTimeout(200);
   await p.click(".ed-fab"); await p.waitForSelector("[data-gdraft]");
   await p.click('.ed-bar button:has-text("Скасувати глобальну чернетку")'); await p.waitForTimeout(300);
   s = await kv(p);
@@ -91,9 +92,9 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
   await p.click('.ed-bar button:has-text("Затвердити версію")'); await p.waitForTimeout(400);
   s = await kv(p);
   P("approve/retry succeeds; previous global kept in history", /Затверджено v1/.test(await p.locator("[data-status]").innerText()) && s["uvt.page.account"]?.approved === 1, {});
-  const q = await open(c2, "/s/owner/"); await q.waitForTimeout(300);
-  P("approve/approved global now shown on other pages", (await q.$eval('[data-cid="h"]', e => getComputedStyle(e).color)) === "rgb(163, 163, 163)", { color: await q.$eval('[data-cid="h"]', e => getComputedStyle(e).color), g: (await kv(q))["uvt.global"] });
-  await q.close(); await c2.close();
+  await p.goto(BASE + "/s/owner/"); await p.waitForSelector(".ed-fab"); await p.waitForTimeout(300);
+  P("approve/approved global now shown on other pages", (await p.$eval('[data-cid="h"]', e => getComputedStyle(e).color)) === "rgb(163, 163, 163)", {});
+  await p.screenshot({ path: `${OUT}/r3_global_approved_owner.png` }); await c2.close();
 
   // ---------- 3. protected function removed in the draft: allowed as a draft, approval refused, no auto-fix
   const acc = JSON.parse(fs.readFileSync(__dirname + "/../../../s/specs/account.json", "utf8"));
