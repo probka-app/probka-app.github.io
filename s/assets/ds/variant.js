@@ -1,5 +1,9 @@
 // YuVi Design System — preview switch for the CANDIDATE variants in variants.css (YUVI-DESIGN-IMPLEMENT-001).
 // Off by default: nothing changes and nothing is shown unless the address has ?yv=a|b|c|d (the private preview links do).
+// R2: it works ONLY on the private preview and local test hosts below. On studio.yuvi.life (production) and any other host
+// ?yv= is ignored and a stored choice is not read, so a link cannot switch the live site to an unapproved variant.
+export const PREVIEW_HOSTS = [/^localhost$/, /^127\.0\.0\.1$/, /^([a-z0-9-]+\.)?yuvi-studio-preview\.pages\.dev$/];
+export const previewHost = (host = location.hostname) => PREVIEW_HOSTS.some(r => r.test(host));
 // The choice lives in sessionStorage of this tab only; it is presentation only and never reaches the server.
 const KEY = "yv.variant", ALL = ["a", "b", "c", "d"];
 const NAMES = {
@@ -9,6 +13,7 @@ const NAMES = {
   d: ["D · white button · soft", "D · біла кнопка · м'якше"],
 };
 function read() {
+  if (!previewHost()) return null;
   let v = null;
   try {
     const q = new URLSearchParams(location.search).get("yv");

@@ -18,4 +18,6 @@
   --yv-radius: 18px;
   --yv-radius-s: 12px;
   --yv-card-pad: var(--yv-s4);
+  --yv-page-pad: 20px;      /* CTX-0030 candidate: outer margin 20-24 px */
+  --yv-gap: 12px;           /* CTX-0030 candidate: 12-16 px between choice cards */
 }

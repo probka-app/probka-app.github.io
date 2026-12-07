@@ -2,6 +2,7 @@
 // It edits the same PageSpec the site renders; every change is a validated patch (patch.js). No code can be injected.
 import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, icon } from "./core.js";
 import { clone, applyPatch, applyGlobal, parseCommand, countType, TEXT_PROPS, LINK_PROPS, ADDABLE, CONTAINERS } from "./patch.js";
+import { checkSpec, SURFACES, TEXT, ACTION } from "./ds/conformance.js";
 
 const PAGES = ["home", "account", "owner"];
 const DEVICES = [["390", 390], ["820", 820], ["1280", 1280]];   // preview widths, px
@@ -140,7 +141,22 @@ function row(label, ...kids) { return h("div", { class: "row" }, h("label", {}, 
 function sel(val, opts, on) { return h("select", { onchange: e => on(e.target.value) }, opts.map(([v, l]) => h("option", { value: v, selected: String(v) === String(val) }, l))); }
 function range(val, [a, b], on, step = 1) { const o = h("output", {}, val ?? "—"); const i = h("input", { type: "range", min: a, max: b, step, value: val ?? a,
   oninput: e => { o.textContent = e.target.value; }, onchange: e => on(+e.target.value) }); return [i, o]; }
-function color(val, on) { return [h("input", { type: "color", value: val || "#000000", onchange: e => on(e.target.value) }), sb("∅", () => on(null), { title: L("Clear", "Очистити") })]; }
+// R2: palette swatches for the role first; "Other" keeps the free colour of a draft (D-06), checked before approval
+function color(val, on, role = TEXT) {
+  const sw = role.map(c => h("button", { type: "button", class: "sbtn sw" + (String(val).toLowerCase() === c ? " on" : ""), title: c, "aria-label": c, style: `--sw:${c}`, onclick: () => on(c) }));
+  const other = h("input", { type: "color", value: val || "#000000", title: L("Other colour (checked before approval)", "Інший колір (перевіряється перед затвердженням)"), onchange: e => on(e.target.value) });
+  return [...sw, other, sb("∅", () => on(null), { title: L("Clear", "Очистити") })];
+}
+function conformanceBox() {
+  const list = checkSpec(S.spec, S.global);
+  if (!list.length) return h("p", { class: "note", "data-conformance": "0" }, L("Design check: no conflicts with the YuVi palette.", "Перевірка дизайну: конфліктів із палітрою YuVi немає."));
+  return h("div", { class: "ed-conf", "data-conformance": String(list.length) },
+    h("p", { class: "err" }, L(`Design check: ${list.length} conflict(s). The draft is kept; approval waits until they are fixed.`, `Перевірка дизайну: конфліктів ${list.length}. Чернетку збережено; затвердження чекає виправлення.`)),
+    h("ul", { class: "note" }, list.slice(0, 8).map(x => h("li", {}, `${x.where} · ${x.key} ${x.value} → ${x.fix.value} (${x.rule})`))),
+    h("div", { class: "row" }, sb(L("Fix all in the draft", "Виправити все в чернетці"), () => tryPatch(list.map(x => x.fix), "design-fix")),
+      sb(L("Preview the fix", "Переглянути виправлення"), () => { try { const po = list.filter(x => !x.fix.global).map(x => x.fix), go = list.filter(x => x.fix.global).map(x => x.fix);
+        preview({ before: display(), after: mergeGlobal(po.length ? applyPatch(S.spec, po) : S.spec, go.length ? applyGlobal(S.global, go) : S.global) }); } catch (e) { setStatus(e.message); } })));
+}
 
 function panel() {
   if (!S.on) return;
@@ -163,7 +179,8 @@ function panel() {
       parts.push(row(`${k} (${LANG.toUpperCase()})`, h("textarea", { rows: 2, style: "flex:1", onchange: e => tryPatch([{ op: "prop", id: c.id, key: k, lang: LANG, value: e.target.value }], k) }, cur)));
     }
     for (const k of LINK_PROPS[c.type] || []) parts.push(row(k, h("input", { type: "text", value: c.props?.[k] || "", style: "flex:1", onchange: e => tryPatch([{ op: "prop", id: c.id, key: k, value: e.target.value.trim() }], k) })));
-    parts.push(row(L("Text colour", "Колір тексту"), ...color(st.color, v => setStyle("color", v))), row(L("Background", "Фон"), ...color(st.background, v => setStyle("background", v))));
+    parts.push(row(L("Text colour", "Колір тексту"), ...color(st.color, v => setStyle("color", v), c.type === "button" ? [...TEXT, "#000000"] : TEXT)),
+      row(L("Background", "Фон"), ...color(st.background, v => setStyle("background", v), c.type === "button" ? [...SURFACES, ...ACTION] : SURFACES)));
     parts.push(row(L("Font size", "Розмір шрифту"), ...range(st.fontSize, STYLE_KEYS.fontSize, v => setStyle("fontSize", v))));
     parts.push(row(L("Weight", "Товщина"), sel(st.fontWeight ?? "", [["", "—"], [400, "400"], [600, "600"], [700, "700"], [800, "800"]], v => setStyle("fontWeight", v ? +v : null)),
       sel(st.fontFamily ?? "", [["", L("Font", "Шрифт")], ["system", "System"], ["serif", "Serif"], ["mono", "Mono"], ["rounded", "Rounded"]], v => setStyle("fontFamily", v || null))));
@@ -183,7 +200,7 @@ function panel() {
     parts.push(h("p", { class: "note" }, L("Tap any element to select it. Theme below changes all pages (after the impact preview).", "Торкніться елемента, щоб вибрати. Тема нижче змінює всі сторінки (після попереднього перегляду впливу).")));
     const tk = { ...(S.global.tokens || {}) };
     const tok = (k, v) => tryPatch([{ op: "token", key: k, value: v, global: true }], "theme");
-    parts.push(row(L("Accent", "Акцент"), ...color(tk.accent, v => tok("accent", v))), row(L("Background", "Фон"), ...color(tk.bg, v => tok("bg", v))), row(L("Text", "Текст"), ...color(tk.fg, v => tok("fg", v))));
+    parts.push(row(L("Accent", "Акцент"), ...color(tk.accent, v => tok("accent", v), ACTION)), row(L("Background", "Фон"), ...color(tk.bg, v => tok("bg", v), ["#000000"])), row(L("Text", "Текст"), ...color(tk.fg, v => tok("fg", v), ["#ffffff"])));
     parts.push(row(L("Corner radius", "Заокруглення"), ...range(tk.radius, [0, 40], v => tok("radius", v))), row(L("Font", "Шрифт"), sel(tk.font ?? "", [["", "—"], ["system", "System"], ["serif", "Serif"], ["mono", "Mono"], ["rounded", "Rounded"]], v => tok("font", v || null))));
   }
   const addT = h("select", {}, Object.keys(ADDABLE).map(k => h("option", { value: k }, k)));
@@ -192,6 +209,7 @@ function panel() {
     tryPatch([{ op: "insert", ...(into ? { into } : { after: c?.id || null }), comp: { type: addT.value } }], "add");
   })));
   parts.push(commandBox(c));
+  parts.push(conformanceBox());
   S.bar.replaceChildren(...parts);
 }
 function highlight(type, scope) { for (const x of S.root.querySelectorAll(".ed-hit")) x.classList.remove("ed-hit"); if (scope !== "el") for (const x of S.root.querySelectorAll(`[data-type="${type}"]`)) x.classList.add("ed-hit"); }
@@ -224,6 +242,8 @@ function preview(specs, width) {
 
 // ---------- versions
 async function approve() {
+  const conflicts = checkSpec(S.spec, S.global);                    // D-06: automatic check before approval
+  if (conflicts.length) { setStatus(L(`Not approved: ${conflicts.length} design conflict(s). See the list below; the draft is kept.`, `Не затверджено: конфліктів дизайну ${conflicts.length}. Список нижче; чернетку збережено.`)); panel(); return; }
   const note = prompt(L("Version note (optional)", "Примітка до версії (необов'язково)"), S.lastLabel || "") ?? null; if (note === null) return;
   let rec; try { rec = await loadRec(); } catch (e) { setStatus(L("Version history could not be read; nothing was changed: ", "Не вдалося прочитати історію версій; нічого не змінено: ") + e.message); return; }
   const vs = rec.versions || [];

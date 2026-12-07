@@ -2,6 +2,9 @@
    Base: uvt-core design/yuvi-ds/v0.1/components.css @ a34730d (PROPOSAL). Rules kept; the additions below the marker
    (input, card, chip, tab bar, list, dialog) were drawn for YuVi Studio in YUVI-DESIGN-IMPLEMENT-001 and are candidates too.
    Needs tokens.css (and optionally variants.css). Plain CSS, no build step, no framework: any page can link the two files.
+   Contrast rule (R2): --yv-text-3 (#767676) is never used for text, only for non-text marks (dots, control edges, 3:1 rule):
+   on cards it falls to 4.06-4.19:1. Labels, placeholders and footers use --yv-text-2 (>= 6.5:1 on every surface).
+   Every interactive element, including segmented labels, is at least 44 x 44 px.
    Semantic roles added here so a variant can change them in one place:
      --yv-primary-bg / --yv-primary-fg  the one main button per screen (DS v0.1: blue with black text)
      --yv-control-line                  edges of inputs and controls (needs >= 3:1, WCAG 1.4.11) */
@@ -11,17 +14,19 @@
   --yv-primary-hover: #7cb5fb;
   --yv-control-line: var(--yv-text-3);
   --yv-card-pad: var(--yv-s3);
+  --yv-page-pad: var(--yv-s4);
+  --yv-gap: var(--yv-s2);
 }
 
 .yv-icon { width: var(--yv-icon); height: var(--yv-icon); flex: none; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
 :focus-visible { outline: none; box-shadow: var(--yv-focus); border-radius: var(--yv-radius-s); }
 
-.yv-page { max-width: 720px; margin: 0 auto; padding: var(--yv-s4) var(--yv-s4) var(--yv-s6); }
+.yv-page { max-width: 720px; margin: 0 auto; padding: var(--yv-s4) var(--yv-page-pad) var(--yv-s6); }
 .yv-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--yv-s3); min-height: var(--yv-target); }
 .yv-title { font-size: var(--yv-fs-l); font-weight: 600; margin: 0; letter-spacing: -0.01em; }
 .yv-sub { color: var(--yv-text-2); font-size: var(--yv-fs-s); margin: 0; }
-.yv-label { color: var(--yv-text-3); font-size: var(--yv-fs-xs); text-transform: uppercase; letter-spacing: 0.06em; }
+.yv-label { color: var(--yv-text-2); font-size: var(--yv-fs-xs); text-transform: uppercase; letter-spacing: 0.06em; }
 
 /* buttons: one primary per screen */
 .yv-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--yv-s2); min-height: var(--yv-target);
@@ -43,7 +48,7 @@
 .yv-seg { display: flex; flex-wrap: wrap; gap: var(--yv-s1); padding: var(--yv-s1); border: 1px solid var(--yv-border);
   border-radius: var(--yv-radius); background: var(--yv-surface-1); }
 .yv-seg input { position: absolute; opacity: 0; pointer-events: none; }
-.yv-seg label { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 var(--yv-s3);
+.yv-seg label { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; min-height: var(--yv-target); padding: 0 var(--yv-s3);
   border-radius: var(--yv-radius-s); color: var(--yv-text-2); font-size: var(--yv-fs-s); cursor: pointer; text-align: center; }
 .yv-seg input:checked + label { background: var(--yv-surface-2); color: var(--yv-text); box-shadow: inset 0 0 0 1px var(--yv-border); }
 .yv-seg input:focus-visible + label { box-shadow: var(--yv-focus); }
@@ -76,7 +81,7 @@
 .yv-more > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; min-height: var(--yv-target);
   cursor: pointer; color: var(--yv-text-2); font-size: var(--yv-fs-s); }
 .yv-more > summary::-webkit-details-marker { display: none; }
-.yv-more > summary::after { content: "+"; font-size: var(--yv-fs-l); color: var(--yv-text-3); }
+.yv-more > summary::after { content: "+"; font-size: var(--yv-fs-l); color: var(--yv-text-2); }
 .yv-more[open] > summary::after { content: "\2212"; }
 .yv-table { width: 100%; border-collapse: collapse; font-size: var(--yv-fs-s); font-variant-numeric: tabular-nums; }
 .yv-table th, .yv-table td { text-align: left; padding: var(--yv-s2) var(--yv-s1); border-bottom: 1px solid var(--yv-border); vertical-align: top; }
@@ -103,7 +108,7 @@
 .yv-input, textarea.yv-input { display: block; width: 100%; min-height: var(--yv-target); padding: 10px var(--yv-s3); border-radius: var(--yv-radius);
   border: 1px solid var(--yv-control-line); background: var(--yv-surface-1); color: var(--yv-text); font: inherit; font-size: var(--yv-fs-m); }
 textarea.yv-input { min-height: 88px; resize: vertical; }
-.yv-input::placeholder { color: var(--yv-text-3); }
+.yv-input::placeholder { color: var(--yv-text-2); opacity: 1; }
 .yv-field-label { display: block; font-size: var(--yv-fs-s); color: var(--yv-text-2); margin: var(--yv-s3) 0 var(--yv-s1); }
 
 /* card: compact surface for one idea / one item */
@@ -111,7 +116,7 @@ textarea.yv-input { min-height: 88px; resize: vertical; }
   border-radius: var(--yv-radius); padding: var(--yv-card-pad); color: var(--yv-text); text-decoration: none; }
 .yv-card h3 { margin: 0 0 var(--yv-s1); font-size: var(--yv-fs-m); font-weight: 600; line-height: 1.3; }
 .yv-card p { margin: 0; color: var(--yv-text-2); font-size: var(--yv-fs-s); line-height: 1.4; }
-.yv-grid { display: grid; gap: var(--yv-s2); grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+.yv-grid { display: grid; gap: var(--yv-gap); grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
 .yv-grid--short { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }   /* short cards: 2 per row on iPhone */
 
 /* chip: small secondary control in bars (language, owner) */

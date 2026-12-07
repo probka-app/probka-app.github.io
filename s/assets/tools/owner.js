@@ -2,6 +2,7 @@
 // Nothing private is shipped in this public file: private content lives in the owner's database rows.
 import { h, t, L, BASE, auth, ownerKV, download, sb } from "../core.js";
 import { itemCard, badge, STATUS } from "./catalog.js";
+import { checkSpec } from "../ds/conformance.js";
 
 export const PAGES = ["home", "account", "owner"];
 const when = s => s ? new Date(s).toLocaleString() : "—";
@@ -68,7 +69,10 @@ async function versionsTab(box) {
       h("p", { class: "note" }, rec ? L(`Approved: v${rec.approved ?? "—"} · versions: ${vs.length} · draft: ${rec.draft ? "yes" : "no"}`, `Затверджено: v${rec.approved ?? "—"} · версій: ${vs.length} · чернетка: ${rec.draft ? "так" : "ні"}`)
         : L("Public version only (no private versions yet).", "Лише публічна версія (приватних ще немає).")),
       vs.length ? h("table", { class: "table" }, vs.slice().reverse().map(v => h("tr", {}, h("td", {}, "v" + v.v + (v.v === rec.approved ? " ✓" : "")), h("td", {}, when(v.at)), h("td", {}, v.note || ""),
-        h("td", {}, v.v !== rec.approved ? h("button", { class: "btn", onclick: async () => { if (v.global) await ownerKV.set("uvt.global", v.global); set({ approved: v.v, draft: null }); } }, L("Roll back to this", "Повернути цю")) : null,
+        h("td", {}, v.v !== rec.approved ? h("button", { class: "btn", onclick: async () => {
+          const n = checkSpec(v.spec, v.global || null).length;      // R2: an old version is never changed; the owner is told before it is approved again
+          if (n && !confirm(L(`This version has ${n} design conflict(s) with the YuVi palette. It stays private and a public release will refuse it. Roll back anyway?`, `Ця версія має конфліктів дизайну: ${n}. Вона лишається приватною, публічний випуск її не пропустить. Повернути все одно?`))) return;
+          if (v.global) await ownerKV.set("uvt.global", v.global); set({ approved: v.v, draft: null }); } }, L("Roll back to this", "Повернути цю")) : null,
           h("button", { class: "btn", onclick: () => download(new Blob([JSON.stringify(v.spec, null, 1)], { type: "application/json" }), `${p}.json`) }, L("Export", "Експорт")))))) : null,
       h("div", { class: "c-row", style: "margin-top:6px" }, h("a", { class: "btn", href: BASE + pagePath(p) }, L("Open page", "Відкрити сторінку")),
         rec?.draft ? h("button", { class: "btn", onclick: () => set({ draft: null }) }, L("Discard draft", "Скасувати чернетку")) : null)));

@@ -46,5 +46,10 @@ for f in ("app.css", "ds/tokens.css", "ds/components.css", "ds/variants.css"):
     for h in re.findall(r"#[0-9a-fA-F]{6}\b", (DS / f).read_text()):
         if h.lower() not in PALETTE:
             bad += 1; print(f"BAD off-palette colour {h} in {f}")
+# R2: #767676 (text-3) is 4.06-4.19:1 on cards, so it may only colour non-text marks (backgrounds of dots, borders)
+for f in ("app.css", "ds/components.css"):
+    for m in re.finditer(r"([^{}]+)\{([^}]*)\}", (DS / f).read_text()):
+        if re.search(r"(^|[;\s])color:\s*var\(--yv-text-3\)", m.group(2)):
+            bad += 1; print(f"BAD text-3 used as a text colour in {f}: {m.group(1).strip()[:60]}")
 print("design check:", "FAIL" if bad else "PASS", f"({bad} problems)")
 sys.exit(1 if bad else 0)
