@@ -1,0 +1,10 @@
+# Cloudflare Pages headers for studio.yuvi.life (ignored by GitHub Pages). Contract yuvi.site-tech/v0: YuVi Workspace
+# appends its own /t/ block at build time and removes these site headers under /t/. The script-src hashes are the inline
+# scripts of index.html and paid.html: change those scripts -> recompute the hashes, or the pages stop working.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-/Rsza4Aj6zmquV8l+QDfDPpfQbGw+trGyc1b3/Xgkb8=' 'sha256-XdgOw3PP+S2Kw6sYKOkJm77sQGLJqxoGeoPjWx0N+6A=' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://zgkrtlpgozqjrmxbksld.supabase.co; font-src 'self'; connect-src 'self' https://zgkrtlpgozqjrmxbksld.supabase.co wss://zgkrtlpgozqjrmxbksld.supabase.co; media-src 'self' blob: https://zgkrtlpgozqjrmxbksld.supabase.co; frame-src 'self'; frame-ancestors 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
