@@ -1,0 +1,81 @@
+{
+  "schema": "yuvi.mp/v0.1",
+  "id": "MP-002",
+  "slug": "product-photo",
+  "name_uk": "Фото товарів для магазину",
+  "version": "0.3.0",
+  "status": "draft",
+  "entry": "index.html",
+  "inputs": [
+    {
+      "kind": "image",
+      "accept": [
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/heic (Safari only, untested)"
+      ],
+      "count": 50,
+      "max_bytes": 41943040,
+      "max_batch_bytes": 524288000,
+      "max_pixels": 24500000
+    },
+    {
+      "kind": "csv|txt",
+      "count": 1,
+      "optional": true,
+      "max_bytes": 5242880,
+      "max_rows": 50000,
+      "note": "SKU list. Format is explicit, never guessed: txt = one SKU per line; csv = RFC 4180 with a header containing exactly one 'sku' column and an unambiguous delimiter (; , TAB). Limits are checked before parsing."
+    }
+  ],
+  "outputs": [
+    {
+      "kind": "zip",
+      "filename": "product-photos-YYYYMMDD-HHMM.zip",
+      "contains": [
+        "<WxH>/<SKU>_<n>.<jpg|webp|png>",
+        "report.csv",
+        "report.json"
+      ]
+    },
+    {
+      "kind": "csv",
+      "filename": "report.csv"
+    }
+  ],
+  "processing": "local",
+  "network": "none",
+  "ai": "none",
+  "storage": "none",
+  "data": "synthetic-only",
+  "pricing": {
+    "hypothesis_uah": null,
+    "confirmed": false
+  },
+  "payment": "none",
+  "tests": {
+    "cmd": "node --test \"mp/product-photo/tests/*.test.mjs\"",
+    "browser_cmd": "node mp/product-photo/tests/e2e.browser.mjs <out-dir>",
+    "commit": null,
+    "result": null
+  },
+  "limits": [
+    "No AI: no retouching, background removal or changes to the product.",
+    "Engineering limits, not measured on iPhone: up to 50 photos and 500 MB per batch, 40 MB per file, 24,500,000 pixels per photo, up to 4 output sizes, each output at most 16,777,216 pixels (4096x4096), up to 300 MB of results held for the ZIP.",
+    "Photo pixel size is checked from the file header before decoding for JPEG, PNG, WEBP and GIF; for HEIC and other formats only after decoding.",
+    "Sizes that cannot be produced exactly are refused; folder name, report and real pixels always match.",
+    "A run uses a frozen snapshot of files and settings; controls are locked while it runs; any later change discards the old result.",
+    "Each photo is exported in all chosen sizes or not at all (errors, cancel, result limit).",
+    "Duplicates are detected by SHA-256 within one SKU only; identical photos under different SKUs are kept and reported.",
+    "SKU matching: exact > prefix (SKU + separator + view) > case-insensitive only when unique; several possible SKUs -> status REVIEW, not exported. SKUs are case-sensitive; case variants in the list are kept apart and reported.",
+    "Without a SKU list the SKU is inferred from the file name: an assumption, marked 'inferred' in the report and UI, not a verified article number.",
+    "HEIC decoding and WEBP encoding in Safari are untested; WEBP export is disabled automatically when the browser cannot encode it.",
+    "ZIP is store-only (no ZIP64): below 4 GB and 65535 files.",
+    "Re-encoding removes EXIF/GPS metadata; the browser may convert colour profiles to sRGB.",
+    "Truncated JPEG/PNG files are flagged but still exported because browsers decode them partially.",
+    "Download is blocked inside sandboxed iframes (Claude artifacts, /t/ adapter); results are still shown on screen.",
+    "Verified in headless Chromium (iPhone 13 emulation) only; real iPhone Safari acceptance is pending."
+  ],
+  "delivery": "a[download] only; results always shown on screen; no cross-window APIs"
+}
