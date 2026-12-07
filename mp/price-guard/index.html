@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b0b0c">
+<title>Price Guard — порівняння прайсів</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <h1>Price Guard</h1>
+    <p class="lead">Порівняйте старий і новий прайс за артикулом: що подорожчало, що зникло, де помилки. Файли не покидають ваш пристрій і не змінюються.</p>
+    <p class="badge">Прототип · демо</p>
+  </header>
+
+  <section class="card" id="step-files" aria-labelledby="h-files">
+    <h2 id="h-files"><span class="num">1</span> Прайси</h2>
+    <div class="pair">
+      <div class="slot" data-side="old">
+        <h3>Старий прайс</h3>
+        <label class="file">
+          <input type="file" accept=".csv,.txt,text/csv,text/plain" data-input="old">
+          <span>Вибрати CSV</span>
+        </label>
+        <button type="button" class="link" data-paste="old">або вставити текст</button>
+        <textarea class="paste" data-text="old" rows="5" hidden placeholder="Вставте вміст CSV сюди"></textarea>
+        <p class="status" data-status="old">Файл не вибрано</p>
+      </div>
+      <div class="slot" data-side="new">
+        <h3>Новий прайс</h3>
+        <label class="file">
+          <input type="file" accept=".csv,.txt,text/csv,text/plain" data-input="new">
+          <span>Вибрати CSV</span>
+        </label>
+        <button type="button" class="link" data-paste="new">або вставити текст</button>
+        <textarea class="paste" data-text="new" rows="5" hidden placeholder="Вставте вміст CSV сюди"></textarea>
+        <p class="status" data-status="new">Файл не вибрано</p>
+      </div>
+    </div>
+    <button type="button" class="ghost" id="demo">Спробувати на демо-прайсах</button>
+    <p class="hint">CSV до 5 МБ і 50 000 рядків. Excel: «Зберегти як → CSV UTF-8».</p>
+  </section>
+
+  <section class="card" id="step-cols" hidden aria-labelledby="h-cols">
+    <h2 id="h-cols"><span class="num">2</span> Колонки</h2>
+    <p class="hint">Ми вгадали колонки за назвами. Перевірте й за потреби змініть.</p>
+    <div class="pair" id="cols"></div>
+    <label class="row">Позначати різку зміну від
+      <input type="number" id="alert" value="30" min="1" max="1000" step="1" inputmode="numeric"> %
+    </label>
+    <label class="row check"><input type="checkbox" id="uah"> Ціни в обох прайсах — у гривнях (UAH). Інші валюти не порівнюються і не конвертуються.</label>
+    <button type="button" class="primary" id="run" disabled>Порівняти</button>
+    <p class="error" id="err" role="alert" hidden></p>
+  </section>
+
+  <section class="card" id="step-result" hidden aria-labelledby="h-res">
+    <h2 id="h-res"><span class="num">3</span> Результат</h2>
+    <p class="banner" id="complete" role="status"></p>
+    <div class="chips" id="chips" role="group" aria-label="Фільтр за статусом"></div>
+    <ul class="issues" id="issues"></ul>
+    <div class="list" id="list" aria-live="polite"></div>
+    <p class="hint" id="more" hidden></p>
+    <div class="actions">
+      <button type="button" class="primary" id="save" disabled>Завантажити звіт CSV</button>
+      <button type="button" class="ghost" id="astext" disabled>Показати як текст</button>
+    </div>
+    <p class="hint" id="savehint" hidden></p>
+    <textarea id="text" rows="10" readonly hidden aria-label="Звіт CSV як текст"></textarea>
+  </section>
+
+  <footer class="foot">
+    <p>Обробка локально в браузері. Без завантаження на сервер, без AI, без збереження даних. Звіт — для перевірки людиною, а не автоматичного оновлення цін.</p>
+  </footer>
+</main>
+</body>
+</html>
