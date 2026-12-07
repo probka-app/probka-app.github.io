@@ -30,3 +30,4 @@ td.wrap-cell{white-space:normal;min-width:180px}
 td.num{text-align:right;font-variant-numeric:tabular-nums}
 .empty{color:var(--mut);padding:8px 0}
 footer{margin-top:24px}
+button:disabled{opacity:.45;cursor:not-allowed}

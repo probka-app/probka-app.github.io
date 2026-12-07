@@ -1,14 +1,18 @@
-// YUVI-MP-003 Order Check — reconciliation engine.
+// YUVI-MP-003 Order Check — reconciliation engine (R2).
 // Pure ES module: no DOM, no network, no AI, no dependencies. Runs in the browser and in Node.
-// Money is held as BigInt minor units (kopecks/cents); nothing is ever rounded or converted between currencies.
-// Output is a technical match of two files. It is not an accounting or legal determination.
+// Money is BigInt minor units; nothing is rounded, converted between currencies or guessed.
+// Output is a technical comparison of two files. It is not an accounting or legal determination,
+// and a balanced sum does not prove that money was actually received.
 
-export const ENGINE_VERSION = "0.1.0";
+export const ENGINE_VERSION = "0.2.0";
+export const LIMITS = Object.freeze({ maxChars: 5_000_000, maxRows: 50_000, maxCols: 200 });
 
-// ---------- CSV parsing (RFC 4180 + BOM + delimiter detection) ----------
+// ---------- CSV parsing (strict RFC 4180 + BOM + delimiter detection) ----------
+
+export class CsvError extends Error {}
 
 export function detectDelimiter(text) {
-  const firstLine = text.replace(/^﻿/, "").split(/\r?\n/, 1)[0] || "";
+  const firstLine = text.replace(/^\uFEFF/, "").split(/\r?\n/, 1)[0] || "";
   let best = ",", bestCount = -1;
   for (const d of [",", ";", "\t", "|"]) {
     let n = 0, q = false;
@@ -18,28 +22,42 @@ export function detectDelimiter(text) {
   return best;
 }
 
-export function parseCSV(text, delimiter) {
+// Returns { delimiter, rows, lines } where lines[i] is the 1-based physical line where record i starts.
+export function parseCSV(text, delimiter, limits = LIMITS) {
   if (typeof text !== "string") throw new TypeError("CSV text expected");
-  text = text.replace(/^﻿/, "");
+  if (text.length > limits.maxChars) throw new CsvError(`текст більший за ${limits.maxChars.toLocaleString("uk-UA")} символів`);
+  text = text.replace(/^\uFEFF/, "");
   const d = delimiter || detectDelimiter(text);
-  const rows = []; let row = [], field = "", i = 0, q = false, quotedField = false;
-  const pushField = () => { row.push(field); field = ""; quotedField = false; };
-  const pushRow = () => { pushField(); if (!(row.length === 1 && row[0] === "")) rows.push(row); row = []; };
+  const rows = [], lines = [];
+  let row = [], field = "", i = 0, line = 1, rowLine = 1, state = 0; // 0 field start, 1 unquoted, 2 quoted, 3 after closing quote
+  const endField = () => { row.push(field); field = ""; state = 0; if (row.length > limits.maxCols) throw new CsvError(`рядок ${rowLine}: більше ${limits.maxCols} колонок`); };
+  const endRow = () => {
+    endField();
+    if (!(row.length === 1 && row[0] === "")) {
+      rows.push(row); lines.push(rowLine);
+      if (rows.length > limits.maxRows + 1) throw new CsvError(`більше ${limits.maxRows.toLocaleString("uk-UA")} рядків даних — розділіть файл`);
+    }
+    row = []; rowLine = line;
+  };
   while (i < text.length) {
     const ch = text[i];
-    if (q) {
-      if (ch === '"') { if (text[i + 1] === '"') { field += '"'; i += 2; continue; } q = false; i++; continue; }
+    if (state === 2) {
+      if (ch === '"') { if (text[i + 1] === '"') { field += '"'; i += 2; continue; } state = 3; i++; continue; }
+      if (ch === "\n") line++;
       field += ch; i++; continue;
     }
-    if (ch === '"' && field === "" && !quotedField) { q = true; quotedField = true; i++; continue; }
-    if (ch === d) { pushField(); i++; continue; }
-    if (ch === "\r") { if (text[i + 1] === "\n") i++; pushRow(); i++; continue; }
-    if (ch === "\n") { pushRow(); i++; continue; }
-    field += ch; i++;
+    if (ch === d) { endField(); i++; continue; }
+    if (ch === "\r" || ch === "\n") { if (ch === "\r" && text[i + 1] === "\n") i++; i++; line++; endRow(); continue; }
+    if (state === 3) throw new CsvError(`рядок ${line}: текст після закривальних лапок`);
+    if (ch === '"') {
+      if (state === 0) { state = 2; i++; continue; }
+      throw new CsvError(`рядок ${line}: лапки всередині незакавиченого поля`);
+    }
+    state = 1; field += ch; i++;
   }
-  if (q) throw new Error("CSV: незакриті лапки");
-  if (field !== "" || row.length) pushRow();
-  return { delimiter: d, rows };
+  if (state === 2) throw new CsvError(`рядок ${rowLine}: незакриті лапки`);
+  if (field !== "" || row.length || state === 3) endRow();
+  return { delimiter: d, rows, lines };
 }
 
 // ---------- Column detection ----------
@@ -54,10 +72,12 @@ const ALIASES = {
   status: ["status", "state", "статус"],
   date: ["date", "дата", "paid_at", "created_at", "дата оплати"],
 };
+export const ORDER_KEYS = ["order_id", "amount", "currency"];
+export const PAYMENT_KEYS = ["payment_id", "reference", "amount", "currency", "type", "status", "date"];
 const norm = s => String(s).trim().toLowerCase().replace(/\s+/g, " ");
 
 export function detectColumns(header, kind) {
-  const want = kind === "orders" ? ["order_id", "amount", "currency"] : ["payment_id", "reference", "amount", "currency", "type", "status", "date"];
+  const want = kind === "orders" ? ORDER_KEYS : PAYMENT_KEYS;
   const h = header.map(norm), used = new Set(), map = {};
   for (const key of want) {
     const idx = ALIASES[key].map(a => h.indexOf(a)).find(i => i >= 0 && !used.has(i));
@@ -67,57 +87,78 @@ export function detectColumns(header, kind) {
   return map;
 }
 
+export function checkHeader(header, label) {
+  const seen = new Map();
+  header.forEach((h, i) => {
+    const n = norm(h); if (!n) return;
+    if (seen.has(n)) throw new CsvError(`${label}: заголовок «${String(h).trim()}» повторюється (колонки ${seen.get(n) + 1} і ${i + 1})`);
+    seen.set(n, i);
+  });
+}
+export function checkMap(map, header, label) {
+  const used = new Map();
+  for (const [k, i] of Object.entries(map)) {
+    if (!Number.isInteger(i) || i < -1 || i >= header.length) throw new CsvError(`${label}: колонка для «${k}» поза межами файлу`);
+    if (i < 0) continue;
+    if (used.has(i)) throw new CsvError(`${label}: колонка «${header[i]}» обрана і для «${used.get(i)}», і для «${k}»`);
+    used.set(i, k);
+  }
+}
+
 // ---------- Money ----------
 
-const MINOR_UNITS = { JPY: 0, KRW: 0, VND: 0, CLP: 0, ISK: 0, BHD: 3, KWD: 3, JOD: 3, OMR: 3, TND: 3, LYD: 3, IQD: 3 };
+// Active ISO 4217 codes (static list as known to the author; precious metals and test codes excluded).
+const ISO = "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BOV BRL BSD BTN BWP BYN BZD CAD CDF CHE CHF CHW CLF CLP CNY COP COU CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD USN UYI UYU UYW UZS VED VES VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG";
+export const ISO_CODES = new Set(ISO.split(" "));
+const MINOR_UNITS = { BIF: 0, CLP: 0, DJF: 0, GNF: 0, ISK: 0, JPY: 0, KMF: 0, KRW: 0, PYG: 0, RWF: 0, UGX: 0, UYI: 0, VND: 0, VUV: 0, XAF: 0, XOF: 0, XPF: 0,
+  BHD: 3, IQD: 3, JOD: 3, KWD: 3, LYD: 3, OMR: 3, TND: 3, CLF: 4, UYW: 4 };
 export const minorUnits = ccy => (ccy in MINOR_UNITS ? MINOR_UNITS[ccy] : 2);
-const CURRENCY_SYNONYMS = { "₴": "UAH", "ГРН": "UAH", "ГРН.": "UAH", "€": "EUR", "ЄВРО": "EUR", "ЗЛ": "PLN", "ZŁ": "PLN" };
+// Only unambiguous symbols/words. "$", "£", "kr" etc. are refused (several currencies share them).
+const CURRENCY_SYNONYMS = { "₴": "UAH", "ГРН": "UAH", "ГРН.": "UAH", "€": "EUR", "ЄВРО": "EUR", "ZŁ": "PLN", "ЗЛ": "PLN" };
 
 export function parseCurrency(raw) {
   const s = String(raw ?? "").trim().toUpperCase();
   if (!s) return { ok: false, reason: "MISSING_CURRENCY" };
   const c = CURRENCY_SYNONYMS[s] || s;
   if (!/^[A-Z]{3}$/.test(c)) return { ok: false, reason: "INVALID_CURRENCY" };
+  if (!ISO_CODES.has(c)) return { ok: false, reason: "UNKNOWN_CURRENCY_CODE" };
   return { ok: true, value: c };
 }
 
-// Exact decimal string -> BigInt minor units. Refuses anything that would need rounding or guessing.
+const GROUP_CHARS = [" ", "\u00A0", "\u202F", "'", "’"];
+const esc = c => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Every (decimal separator, group separator) reading, compiled once.
+const AMOUNT_GRAMMAR = ["", ".", ","].flatMap(dec => [null, ...GROUP_CHARS, ...(dec === "." ? [","] : dec === "," ? ["."] : [",", "."])].map(g => {
+  const intRe = g === null ? "\\d+" : `\\d{1,3}(?:${esc(g)}\\d{3})+`;
+  return { dec, g, re: new RegExp(`^(${intRe})${dec ? `${esc(dec)}(\\d+)` : ""}$`) };
+}));
+
+// Strict amount grammar. Every reading of the string is tried; if two readings give different numbers -> AMBIGUOUS_AMOUNT.
+// Grouping must be exact thousands ("12 34" is invalid). One sign only: "-1", "−1", "+1" or "(1)"; "(-100)" is invalid.
 export function parseAmount(raw, ccy) {
   let s = String(raw ?? "").trim();
   if (!s) return { ok: false, reason: "MISSING_AMOUNT" };
   let neg = false;
-  if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1).trim(); }
-  if (s.startsWith("-") || s.startsWith("−")) { neg = !neg; s = s.slice(1).trim(); }
-  else if (s.startsWith("+")) s = s.slice(1).trim();
-  s = s.replace(/[\s  '’]/g, "");
-  if (!/^[0-9.,]+$/.test(s) || !/[0-9]/.test(s)) return { ok: false, reason: "INVALID_AMOUNT" };
-  const dots = (s.match(/\./g) || []).length, commas = (s.match(/,/g) || []).length;
-  let intPart, frac = "";
-  if (dots && commas) {
-    const dec = s.lastIndexOf(".") > s.lastIndexOf(",") ? "." : ",";
-    const thou = dec === "." ? "," : ".";
-    if ((s.match(dec === "." ? /\./g : /,/g) || []).length > 1) return { ok: false, reason: "INVALID_AMOUNT" };
-    const [a, b] = s.split(dec);
-    if (!/^\d{1,3}([.,]\d{3})*$/.test(a) || a.includes(dec)) return { ok: false, reason: "INVALID_AMOUNT" };
-    intPart = a.split(thou).join(""); frac = b;
-  } else if (dots + commas === 0) {
-    intPart = s;
-  } else {
-    const sep = dots ? "." : ",", parts = s.split(sep);
-    if (parts.length > 2) {
-      if (!parts.slice(1).every(p => p.length === 3) || parts[0].length < 1 || parts[0].length > 3) return { ok: false, reason: "INVALID_AMOUNT" };
-      intPart = parts.join("");
-    } else {
-      // single separator: exactly 3 digits after it is ambiguous (1,234 = 1234 or 1.234?) — never guess
-      if (parts[1].length === 3 && minorUnits(ccy) !== 3) return { ok: false, reason: "AMBIGUOUS_AMOUNT" };
-      intPart = parts[0] || "0"; frac = parts[1];
+  if (s.startsWith("(") && s.endsWith(")")) { neg = true; s = s.slice(1, -1); }
+  else if (/^[-−]/.test(s)) { neg = true; s = s.slice(1); }
+  else if (s.startsWith("+")) s = s.slice(1);
+  if (!/^\d/.test(s)) return { ok: false, reason: "INVALID_AMOUNT" };
+  const readings = new Map();
+  for (const { dec, g, re } of AMOUNT_GRAMMAR) {
+    {
+      const m = s.match(re);
+      if (!m) continue;
+      const intDigits = g === null ? m[1] : m[1].split(g).join(""), frac = m[2] || "";
+      readings.set(intDigits.replace(/^0+(?=\d)/, "") + "." + frac.replace(/0+$/, ""), { intDigits, frac });
     }
   }
-  if (!/^\d+$/.test(intPart) || !/^\d*$/.test(frac)) return { ok: false, reason: "INVALID_AMOUNT" };
-  const mu = minorUnits(ccy);
-  const fracTrim = frac.replace(/0+$/, "");
+  if (readings.size === 0) return { ok: false, reason: "INVALID_AMOUNT" };
+  if (readings.size > 1) return { ok: false, reason: "AMBIGUOUS_AMOUNT" };
+  const { intDigits, frac } = [...readings.values()][0];
+  const mu = minorUnits(ccy), fracTrim = frac.replace(/0+$/, "");
   if (fracTrim.length > mu) return { ok: false, reason: "PRECISION_EXCEEDS_CURRENCY" };
-  const minor = BigInt(intPart + fracTrim.padEnd(mu, "0") || "0");
+  const minor = BigInt(intDigits + fracTrim.padEnd(mu, "0"));
   return { ok: true, value: neg ? -minor : minor };
 }
 
@@ -128,204 +169,241 @@ export function formatMinor(v, ccy) {
   return (neg ? "-" : "") + s.slice(0, -mu) + "." + s.slice(-mu);
 }
 
-// ---------- Classification vocab ----------
+// ---------- Vocabulary ----------
 
 const REFUND_WORDS = new Set(["refund", "return", "chargeback", "reversal", "повернення", "повернення коштів", "відшкодування", "refunded"]);
 const PAYMENT_WORDS = new Set(["", "payment", "pay", "sale", "оплата", "платіж", "надходження", "charge", "capture"]);
-const NOT_SETTLED = new Set(["failed", "declined", "cancelled", "canceled", "pending", "void", "error", "відхилено", "скасовано", "неуспішно", "помилка", "очікує"]);
-const SETTLED = new Set(["", "success", "succeeded", "completed", "paid", "settled", "ok", "успішно", "оплачено", "зараховано", "виконано"]);
+const FAILED = new Set(["failed", "declined", "cancelled", "canceled", "void", "error", "rejected", "відхилено", "скасовано", "неуспішно", "помилка"]);
+const PENDING = new Set(["pending", "processing", "in progress", "hold", "authorized", "очікує", "в обробці", "обробляється"]);
+const SETTLED = new Set(["success", "succeeded", "completed", "paid", "settled", "ok", "успішно", "оплачено", "зараховано", "виконано"]);
 
 // ---------- Core ----------
 
 const cell = (r, i) => (i >= 0 && i < r.length ? String(r[i]) : "");
 const nearKey = id => id.toLowerCase().replace(/[\s\-_#№]/g, "").replace(/^0+(?=.)/, "");
+const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
 
 /**
  * reconcile(ordersText, paymentsText, options)
- * options: { ordersMap, paymentsMap, defaultCurrency, maxRows }
+ * options: { ordersMap, paymentsMap, defaultCurrency, emptyStatus: "unknown" | "settled", limits }
+ *  - emptyStatus "unknown" (default): a payment row with an empty status is NOT treated as received money.
+ *  - emptyStatus "settled": the user states that in this source an empty status means a completed payment.
+ * Payment buckets: counted (unique, readable, completed, linked, same currency) | uncertain | excluded (failed) | unlinked.
  */
 export function reconcile(ordersText, paymentsText, options = {}) {
-  const maxRows = options.maxRows ?? 200000;
-  const oCsv = parseCSV(ordersText), pCsv = parseCSV(paymentsText);
-  if (!oCsv.rows.length) throw new Error("Файл замовлень порожній (немає заголовка)");
-  if (!pCsv.rows.length) throw new Error("Файл оплат порожній (немає заголовка)");
+  const limits = { ...LIMITS, ...(options.limits || {}) };
+  const emptyStatusSettled = options.emptyStatus === "settled";
+  let oCsv, pCsv;
+  try { oCsv = parseCSV(ordersText, undefined, limits); } catch (e) { throw new CsvError("Замовлення: " + e.message); }
+  try { pCsv = parseCSV(paymentsText, undefined, limits); } catch (e) { throw new CsvError("Оплати: " + e.message); }
+  if (!oCsv.rows.length) throw new CsvError("Файл замовлень порожній (немає заголовка)");
+  if (!pCsv.rows.length) throw new CsvError("Файл оплат порожній (немає заголовка)");
   const [oHead, ...oRows] = oCsv.rows, [pHead, ...pRows] = pCsv.rows;
-  if (oRows.length > maxRows || pRows.length > maxRows) throw new Error(`Більше ${maxRows} рядків — розділіть файл`);
+  checkHeader(oHead, "Замовлення"); checkHeader(pHead, "Оплати");
   const om = { ...detectColumns(oHead, "orders"), ...(options.ordersMap || {}) };
   const pm = { ...detectColumns(pHead, "payments"), ...(options.paymentsMap || {}) };
-  if (om.order_id < 0 || om.amount < 0) throw new Error("У файлі замовлень не знайдено колонки ID або суми — оберіть їх вручну");
-  if (pm.reference < 0 || pm.amount < 0) throw new Error("У файлі оплат не знайдено колонки посилання на замовлення або суми — оберіть їх вручну");
-  const defCcy = options.defaultCurrency ? parseCurrency(options.defaultCurrency) : null;
+  checkMap(om, oHead, "Замовлення"); checkMap(pm, pHead, "Оплати");
+  if (om.order_id < 0 || om.amount < 0) throw new CsvError("У файлі замовлень не обрано колонки ID або суми");
+  if (pm.reference < 0 || pm.amount < 0) throw new CsvError("У файлі оплат не обрано колонки ID замовлення або суми");
+  let defCcy = null;
+  if (options.defaultCurrency) { defCcy = parseCurrency(options.defaultCurrency); if (!defCcy.ok) throw new CsvError(`Валюта за замовчуванням «${options.defaultCurrency}» не є кодом ISO 4217`); }
   const pickCcy = raw => {
     const c = parseCurrency(raw);
-    if (!c.ok && c.reason === "MISSING_CURRENCY" && defCcy?.ok) return { ok: true, value: defCcy.value, defaulted: true };
+    if (!c.ok && c.reason === "MISSING_CURRENCY" && defCcy) return { ok: true, value: defCcy.value, defaulted: true };
     return c;
   };
-
   const rowErrors = [];
-  // Orders
-  const orders = [];
-  oRows.forEach((r, k) => {
-    const line = k + 2, id = cell(r, om.order_id).trim();
-    const c = om.currency >= 0 ? pickCcy(cell(r, om.currency)) : pickCcy("");
-    const issues = [];
+
+  // ---- Orders: every row is parsed; duplicate IDs are counted over ALL rows with an ID, valid or broken ----
+  const orderRows = oRows.map((r, k) => {
+    const line = oCsv.lines[k + 1], id = cell(r, om.order_id).trim(), issues = [];
+    if (r.length !== oHead.length) issues.push("ROW_WIDTH_MISMATCH");
     if (!id) issues.push("MISSING_ORDER_ID");
+    const c = om.currency >= 0 ? pickCcy(cell(r, om.currency)) : pickCcy("");
     if (!c.ok) issues.push(c.reason);
     const a = parseAmount(cell(r, om.amount), c.ok ? c.value : "XXX");
     if (!a.ok) issues.push(a.reason); else if (a.value < 0n) issues.push("NEGATIVE_ORDER_AMOUNT");
-    if (issues.length) { rowErrors.push({ file: "orders", line, id, issues, raw: r }); return; }
-    orders.push({ line, id, currency: c.value, due: a.value, defaulted: !!c.defaulted });
+    if (issues.length) rowErrors.push({ file: "orders", line, id, issues });
+    return { line, id, valid: !issues.length, issues, currency: c.ok ? c.value : "", due: a.ok ? a.value : 0n, defaulted: !!c.defaulted };
   });
-  const byId = new Map();
-  for (const o of orders) { if (!byId.has(o.id)) byId.set(o.id, []); byId.get(o.id).push(o); }
+  const ordersById = new Map();
+  for (const o of orderRows) if (o.id) push(ordersById, o.id, o);
   const nearIndex = new Map();
-  for (const id of byId.keys()) { const n = nearKey(id); if (!nearIndex.has(n)) nearIndex.set(n, []); nearIndex.get(n).push(id); }
+  for (const id of ordersById.keys()) push(nearIndex, nearKey(id), id);
 
-  // Payments
-  const payments = [];
-  pRows.forEach((r, k) => {
-    const line = k + 2, pid = pm.payment_id >= 0 ? cell(r, pm.payment_id).trim() : "";
-    const ref = cell(r, pm.reference).trim();
+  // ---- Payments: every row is parsed; duplicate checks use raw cells, so broken rows still count as repeats ----
+  const pidGroups = new Map(), sigGroups = new Map();
+  const payments = pRows.map((r, k) => {
+    const line = pCsv.lines[k + 1];
+    const pid = pm.payment_id >= 0 ? cell(r, pm.payment_id).trim() : "";
+    const ref = cell(r, pm.reference).trim(), issues = [];
+    if (r.length !== pHead.length) issues.push("ROW_WIDTH_MISMATCH");
     const c = pm.currency >= 0 ? pickCcy(cell(r, pm.currency)) : pickCcy("");
-    const type = norm(cell(r, pm.type)), status = norm(cell(r, pm.status));
-    const issues = [];
     if (!c.ok) issues.push(c.reason);
     const a = parseAmount(cell(r, pm.amount), c.ok ? c.value : "XXX");
     if (!a.ok) issues.push(a.reason);
+    const type = norm(cell(r, pm.type)), statusWord = norm(cell(r, pm.status));
     let isRefund = REFUND_WORDS.has(type);
-    if (!isRefund && !PAYMENT_WORDS.has(type)) issues.push("UNKNOWN_TYPE");
-    const notSettled = NOT_SETTLED.has(status);
-    if (!notSettled && !SETTLED.has(status)) issues.push("UNKNOWN_STATUS");
-    if (issues.length) { rowErrors.push({ file: "payments", line, id: pid || ref, issues, raw: r }); return; }
-    let signed = a.value;
-    if (isRefund) signed = signed > 0n ? -signed : signed;     // refund typed with positive amount
-    else if (signed < 0n) isRefund = true;                      // negative payment = refund
-    payments.push({ line, payment_id: pid, ref, currency: c.value, amount: signed, isRefund, notSettled, rawStatus: status, defaulted: !!c.defaulted, status: "", note: "" });
+    const typeKnown = isRefund || PAYMENT_WORDS.has(type);
+    const settle = FAILED.has(statusWord) ? "failed" : PENDING.has(statusWord) ? "pending" : SETTLED.has(statusWord) ? "settled"
+      : statusWord === "" && emptyStatusSettled ? "settled" : "unknown";
+    let amount = null;
+    if (a.ok) {
+      amount = a.value;
+      if (isRefund) amount = amount > 0n ? -amount : amount; // refund typed with a positive amount
+      else if (amount < 0n) isRefund = true;                  // negative payment = refund
+    }
+    const sig = [ref, cell(r, pm.amount).trim(), cell(r, pm.currency).trim().toUpperCase(), cell(r, pm.date).trim(), type, statusWord].join("\u0001");
+    const p = { line, payment_id: pid, ref, currency: c.ok ? c.value : "", amount, isRefund, issues, defaulted: !!c.defaulted,
+      bucket: "", status: "", note: "", _type: type, _typeKnown: typeKnown, _settle: settle, _status: statusWord, _sig: sig };
+    if (issues.length) rowErrors.push({ file: "payments", line, id: pid || ref, issues });
+    if (pid) push(pidGroups, pid, p); else push(sigGroups, sig, p);
+    return p;
   });
 
-  // Duplicate payment IDs (any repetition => excluded, both copies, for human review)
-  const pidCount = new Map();
-  for (const p of payments) if (p.payment_id) pidCount.set(p.payment_id, (pidCount.get(p.payment_id) || 0) + 1);
-  // Possible repeats without IDs: identical ref+amount+currency+date
-  const sigCount = new Map(), sig = (p, r) => [p.ref, p.amount, p.currency, cell(r, pm.date).trim()].join("\u0001");
-  payments.forEach(p => { if (!p.payment_id) { const s = sig(p, pRows[p.line - 2]); sigCount.set(s, (sigCount.get(s) || 0) + 1); } });
-
   for (const p of payments) {
-    if (p.notSettled) { p.status = "NOT_SETTLED"; p.note = `статус «${p.rawStatus}» — не враховано`; continue; }
-    if (p.payment_id && pidCount.get(p.payment_id) > 1) { p.status = "DUPLICATE_PAYMENT_ID"; p.note = `ID платежу повторюється ${pidCount.get(p.payment_id)} рази — не враховано`; continue; }
-    if (!p.ref) { p.status = "NO_REFERENCE"; p.note = "немає посилання на замовлення"; continue; }
-    const targets = byId.get(p.ref);
+    const dupPid = p.payment_id ? pidGroups.get(p.payment_id).length : 0;
+    const dupSig = p.payment_id ? 0 : sigGroups.get(p._sig).length;
+    if (!p.ref) { p.status = "NO_REFERENCE"; p.bucket = "unlinked"; p.note = "немає посилання на замовлення"; continue; }
+    const targets = ordersById.get(p.ref);
     if (!targets) {
       const near = nearIndex.get(nearKey(p.ref));
+      p.bucket = "unlinked";
       if (near) { p.status = "POSSIBLE_MATCH"; p.note = `схожий ID: ${near.join(", ")} — не зіставлено автоматично`; }
-      else { p.status = "UNKNOWN_ORDER"; p.note = "замовлення з таким ID немає"; }
+      else { p.status = "UNKNOWN_ORDER"; p.note = "замовлення з таким ID у файлі немає"; }
       continue;
     }
-    if (targets.length > 1) { p.status = "AMBIGUOUS_ORDER"; p.note = `ID замовлення повторюється ${targets.length} рази`; continue; }
-    if (targets[0].currency !== p.currency) { p.status = "CURRENCY_MISMATCH"; p.note = `замовлення в ${targets[0].currency}, оплата в ${p.currency}; без конвертації`; continue; }
-    p.status = "MATCHED";
-    if (!p.payment_id && sigCount.get(sig(p, pRows[p.line - 2])) > 1) p.note = "можливий повтор: однакові посилання, сума, валюта й дата";
+    if (targets.length > 1) { p.status = "AMBIGUOUS_ORDER"; p.bucket = "unlinked"; p.note = `ID замовлення повторюється ${targets.length} рази`; continue; }
+    const o = targets[0];
+    if (!o.valid) { p.status = "ORDER_ROW_INVALID"; p.bucket = "uncertain"; p.note = `рядок замовлення ${o.line} пошкоджений: ${o.issues.join(", ")}`; continue; }
+    if (p._settle === "failed" && !p.issues.length && dupPid < 2) { p.status = "NOT_SETTLED"; p.bucket = "excluded"; p.note = `статус «${p._status}» — не враховано`; continue; }
+    const notes = [];
+    if (p.issues.length) notes.push(`пошкоджений рядок: ${p.issues.join(", ")}`);
+    if (dupPid > 1) notes.push(`ID платежу повторюється ${dupPid} рази`);
+    if (dupSig > 1) notes.push(`${dupSig} однакових рядки без ID платежу — повтор чи окремі оплати, невідомо`);
+    const ccyMismatch = p.currency && p.currency !== o.currency;
+    if (ccyMismatch) notes.push(`замовлення в ${o.currency}, оплата в ${p.currency}; без конвертації`);
+    if (!p._typeKnown) notes.push(`невідомий тип операції «${p._type}»`);
+    if (p._settle === "failed") notes.push(`статус «${p._status}»`);
+    if (p._settle === "pending") notes.push(`статус «${p._status}» — операція не завершена`);
+    if (p._settle === "unknown") notes.push(p._status ? `невідомий статус «${p._status}»` : "статус порожній — без підтвердженої політики джерела не вважається оплатою");
+    if (notes.length) {
+      p.bucket = "uncertain"; p.note = notes.join("; ");
+      p.status = p.issues.length ? "REVIEW_INVALID_ROW" : dupPid > 1 ? "REVIEW_DUPLICATE_ID" : dupSig > 1 ? "REVIEW_POSSIBLE_REPEAT"
+        : ccyMismatch ? "CURRENCY_MISMATCH" : !p._typeKnown ? "REVIEW_UNKNOWN_TYPE" : p._settle === "pending" ? "REVIEW_PENDING" : "REVIEW_STATUS_UNKNOWN";
+      continue;
+    }
+    p.status = "MATCHED"; p.bucket = "counted";
   }
 
-  // Order results
+  // ---- Orders: the final status is given only when nothing linked to the order is uncertain ----
   const byRef = new Map();
-  for (const p of payments) { if (!byRef.has(p.ref)) byRef.set(p.ref, []); byRef.get(p.ref).push(p); }
+  for (const p of payments) if (p.ref) push(byRef, p.ref, p);
   const orderResults = [];
-  for (const [id, list] of byId) {
+  for (const [id, list] of ordersById) {
     const ps = byRef.get(id) || [];
     if (list.length > 1) {
-      for (const o of list) orderResults.push(mkOrder(o, "AMBIGUOUS_ORDER_ID", ps, 0n, 0n, `ID повторюється в ${list.length} рядках (${list.map(x => x.line).join(", ")})`));
+      const note = `ID повторюється в рядках ${list.map(x => x.line).join(", ")}${list.some(x => !x.valid) ? " (серед них пошкоджені)" : ""}`;
+      for (const o of list) if (o.valid) orderResults.push(mkOrder(o, "AMBIGUOUS_ORDER_ID", null, [note]));
       continue;
     }
     const o = list[0];
-    const matched = ps.filter(p => p.status === "MATCHED");
-    const paid = matched.filter(p => p.amount > 0n).reduce((s, p) => s + p.amount, 0n);
-    const refunded = matched.filter(p => p.amount < 0n).reduce((s, p) => s - p.amount, 0n);
+    if (!o.valid) continue; // listed in rowErrors; payments to it are ORDER_ROW_INVALID
+    const counted = ps.filter(p => p.bucket === "counted"), uncertain = ps.filter(p => p.bucket === "uncertain");
+    const paid = counted.filter(p => p.amount > 0n).reduce((s, p) => s + p.amount, 0n);
+    const refunded = counted.filter(p => p.amount < 0n).reduce((s, p) => s - p.amount, 0n);
     const net = paid - refunded;
-    const flags = [];
-    if (ps.some(p => p.status === "CURRENCY_MISMATCH")) flags.push("є оплати в іншій валюті");
-    if (ps.some(p => p.status === "DUPLICATE_PAYMENT_ID")) flags.push("є повтори ID платежу");
-    if (ps.some(p => p.status === "NOT_SETTLED")) flags.push("є неуспішні/незавершені операції");
-    if (matched.some(p => p.note.startsWith("можливий повтор"))) flags.push("можливий повтор платежу");
-    if (o.defaulted) flags.push("валюту підставлено за замовчуванням");
-    let status;
-    if (net < 0n) status = "NEGATIVE_NET";
-    else if (matched.length === 0) status = "NO_PAYMENT";
-    else if (net === 0n && o.due > 0n) status = refunded > 0n ? "FULLY_RETURNED" : "NO_PAYMENT";
-    else if (net === o.due) status = "EXACT";
-    else if (net < o.due) status = "PARTIAL";
-    else status = "OVERPAID";
-    const needsReview = flags.length > 0 && !(flags.length === 1 && flags[0] === "валюту підставлено за замовчуванням");
-    orderResults.push(mkOrder(o, status, ps, paid, refunded, flags.join("; "), needsReview));
+    const basis = net < 0n ? "NEGATIVE_NET" : counted.length === 0 ? "NO_PAYMENT" : net === 0n && o.due > 0n ? (refunded > 0n ? "FULLY_RETURNED" : "NO_PAYMENT")
+      : net === o.due ? "EXACT" : net < o.due ? "PARTIAL" : "OVERPAID";
+    const reasons = [...new Set(uncertain.map(p => STATUS_UA[p.status]))];
+    const notes = [];
+    if (reasons.length) notes.push(`потрібна перевірка: ${reasons.join(", ")}`);
+    if (ps.some(p => p.bucket === "excluded")) notes.push("є неуспішні операції (не враховано)");
+    if (o.defaulted) notes.push("валюту замовлення підставлено за вашим вибором");
+    orderResults.push(mkOrder(o, reasons.length ? "REVIEW" : basis, basis, notes, counted, uncertain, paid, refunded));
   }
   orderResults.sort((a, b) => a.line - b.line);
-  for (const p of payments) delete p.rawStatus;
 
-  // Totals + conservation check per currency (every valid payment row lands in exactly one bucket)
+  // ---- Totals per currency: row arithmetic = counted + uncertain + excluded + unlinked (bookkeeping check, not proof) ----
   const totals = {};
-  const t = c => (totals[c] ||= { currency: c, ordersDue: 0n, paymentsIn: 0n, refundsOut: 0n, matchedNet: 0n, excludedNet: 0n, conservationOk: false });
-  for (const o of orders) t(o.currency).ordersDue += o.due;
+  const t = c => (totals[c] ||= { currency: c, ordersDue: 0n, rowsPlus: 0n, rowsMinus: 0n, counted: 0n, uncertain: 0n, excluded: 0n, unlinked: 0n, rowsBalanceOk: false });
+  for (const o of orderRows) if (o.valid) t(o.currency).ordersDue += o.due;
+  let unknownAmountRows = 0;
   for (const p of payments) {
+    if (p.amount === null || !p.currency) { unknownAmountRows++; continue; }
     const x = t(p.currency);
-    if (p.amount > 0n) x.paymentsIn += p.amount; else x.refundsOut -= p.amount;
-    if (p.status === "MATCHED") x.matchedNet += p.amount; else x.excludedNet += p.amount;
+    if (p.amount > 0n) x.rowsPlus += p.amount; else x.rowsMinus -= p.amount;
+    x[p.bucket] += p.amount;
   }
-  for (const x of Object.values(totals)) x.conservationOk = x.matchedNet + x.excludedNet === x.paymentsIn - x.refundsOut;
+  for (const x of Object.values(totals)) x.rowsBalanceOk = x.counted + x.uncertain + x.excluded + x.unlinked === x.rowsPlus - x.rowsMinus;
+  for (const p of payments) for (const k of Object.keys(p)) if (k.startsWith("_")) delete p[k];
 
   const count = (arr, k) => arr.reduce((m, r) => ((m[r[k]] = (m[r[k]] || 0) + 1), m), {});
   return {
     engine: ENGINE_VERSION,
-    disclaimer: "Технічне зіставлення двох файлів. Не є бухгалтерським, податковим чи юридичним висновком.",
+    disclaimer: "Технічне зіставлення двох файлів. Не є бухгалтерським, податковим чи юридичним висновком і не доводить фактичного надходження коштів. Реєстр оплат може бути неповним.",
+    policy: { emptyStatus: emptyStatusSettled ? "settled" : "unknown", defaultCurrency: defCcy ? defCcy.value : null },
     columns: { orders: om, payments: pm, ordersHeader: oHead, paymentsHeader: pHead },
     delimiters: { orders: oCsv.delimiter, payments: pCsv.delimiter },
     orders: orderResults, payments, rowErrors,
     totals: Object.values(totals),
-    summary: { orderRows: oRows.length, paymentRows: pRows.length, orderStatus: count(orderResults, "status"), paymentStatus: count(payments, "status"), rowErrors: rowErrors.length, needsReview: orderResults.filter(o => o.needsReview).length },
+    summary: { orderRows: oRows.length, paymentRows: pRows.length, orderStatus: count(orderResults, "status"), paymentStatus: count(payments, "status"),
+      bucketCount: count(payments, "bucket"), rowErrors: rowErrors.length, unknownAmountRows,
+      final: orderResults.filter(o => !["REVIEW", "AMBIGUOUS_ORDER_ID", "NEGATIVE_NET"].includes(o.status)).length },
   };
 }
 
-function mkOrder(o, status, ps, paid, refunded, note, needsReview = true) {
+function mkOrder(o, status, basis, notes, counted = [], uncertain = [], paid = 0n, refunded = 0n) {
   const net = paid - refunded;
-  return { line: o.line, id: o.id, currency: o.currency, due: o.due, paid, refunded, net, diff: net - o.due, status,
-    paymentLines: ps.filter(p => p.status === "MATCHED").map(p => p.line), note, needsReview: status === "AMBIGUOUS_ORDER_ID" || status === "NEGATIVE_NET" || needsReview };
+  const same = uncertain.filter(p => p.amount !== null && p.currency === o.currency);
+  return { line: o.line, id: o.id, currency: o.currency, due: o.due, paid, refunded, net, diff: net - o.due,
+    uncertain: same.reduce((s, p) => s + p.amount, 0n), uncertainOther: uncertain.length - same.length,
+    status, basis, countedLines: counted.map(p => p.line), uncertainLines: uncertain.map(p => p.line), note: notes.join("; ") };
 }
 
 // ---------- Report export (CSV-injection safe) ----------
 
-// Contract yuvi.mp/v0 §4: UTF-8 + BOM, ";" by default, quotes escaped, "'" prefix for cells starting with = + - @ TAB CR.
-// Exception: a cell that is a plain number (e.g. -120,50) is not a formula and stays numeric for Excel.
-const NUMERIC = /^-?\d+([.,]\d+)?$/;
+// Text cells get a "'" prefix if they start with = + - @, any whitespace or control character, BOM, line/paragraph separator,
+// or full-width = + - @ — so a formula hidden after spaces/controls cannot run. Only verified numeric fields
+// (amounts formatted by this engine, line numbers, counts) are written as numbers.
+const RISKY_START = /^[=+\-@\s\u0000-\u001F\u007F-\u009F\u2028\u2029\uFEFF\uFF1D\uFF0B\uFF0D\uFF20]/;
+export class Num { constructor(s) { this.s = String(s); } }
 export function safeCell(v, delimiter = ";") {
-  let s = v === null || v === undefined ? "" : String(v);
-  if (!NUMERIC.test(s) && /^[=+\-@\t\r\uFF1D\uFF0B\uFF0D\uFF20]/.test(s)) s = "'" + s;
-  const needsQuote = s.includes('"') || s.includes("\n") || s.includes("\r") || s.includes(delimiter) || s !== s.trim();
+  let s;
+  if (v instanceof Num) { s = v.s; if (!/^-?\d+([.,]\d+)?$/.test(s)) throw new Error("numeric cell expected: " + s); }
+  else { s = v === null || v === undefined ? "" : String(v); if (RISKY_START.test(s)) s = "'" + s; }
+  const needsQuote = s.includes('"') || s.includes("\n") || s.includes("\r") || s.includes(delimiter) || /\s$/.test(s);
   return needsQuote ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 const toCSV = (rows, d) => "\uFEFF" + rows.map(r => r.map(c => safeCell(c, d)).join(d)).join("\r\n") + "\r\n";
 const exportOpts = o => ({ delimiter: o?.delimiter || ";", decimalComma: o?.decimalComma ?? (o?.delimiter || ";") === ";" });
-const money = (v, c, eo) => { const s = formatMinor(v, c); return eo.decimalComma ? s.replace(".", ",") : s; };
+const money = (v, c, eo) => { const s = formatMinor(v, c); return new Num(eo.decimalComma ? s.replace(".", ",") : s); };
 
 export const STATUS_UA = {
-  EXACT: "сума збігається", PARTIAL: "оплачено частково", OVERPAID: "оплачено більше", NO_PAYMENT: "оплат не знайдено",
-  FULLY_RETURNED: "оплату повністю повернено", NEGATIVE_NET: "повернень більше ніж оплат", AMBIGUOUS_ORDER_ID: "неоднозначний ID замовлення",
-  MATCHED: "зіставлено", UNKNOWN_ORDER: "замовлення не знайдено", POSSIBLE_MATCH: "схожий ID, потрібна перевірка", AMBIGUOUS_ORDER: "ID замовлення неоднозначний",
-  CURRENCY_MISMATCH: "інша валюта", DUPLICATE_PAYMENT_ID: "повтор ID платежу", NO_REFERENCE: "немає посилання", NOT_SETTLED: "неуспішна/незавершена операція",
+  EXACT: "сума у файлі збігається", PARTIAL: "у файлі оплачено частково", OVERPAID: "у файлі оплачено більше", NO_PAYMENT: "оплат у файлі не знайдено",
+  FULLY_RETURNED: "у файлі оплату повністю повернено", NEGATIVE_NET: "повернень більше ніж оплат", AMBIGUOUS_ORDER_ID: "неоднозначний ID замовлення",
+  REVIEW: "потрібна перевірка",
+  MATCHED: "враховано", UNKNOWN_ORDER: "замовлення не знайдено", POSSIBLE_MATCH: "схожий ID, не зіставлено", AMBIGUOUS_ORDER: "ID замовлення неоднозначний",
+  CURRENCY_MISMATCH: "інша валюта", NO_REFERENCE: "немає посилання", NOT_SETTLED: "неуспішна операція", ORDER_ROW_INVALID: "рядок замовлення пошкоджений",
+  REVIEW_INVALID_ROW: "пошкоджений рядок оплати", REVIEW_DUPLICATE_ID: "повтор ID платежу", REVIEW_POSSIBLE_REPEAT: "можливий повтор без ID",
+  REVIEW_UNKNOWN_TYPE: "невідомий тип операції", REVIEW_PENDING: "незавершена операція", REVIEW_STATUS_UNKNOWN: "статус невідомий",
 };
+export const BUCKET_UA = { counted: "враховано", uncertain: "невизначено", excluded: "виключено", unlinked: "не прив'язано" };
 
 export function ordersReportCSV(res, opts) {
   const eo = exportOpts(opts);
-  const rows = [["order_line", "order_id", "currency", "due", "paid", "refunded", "net", "difference", "status", "status_ua", "needs_review", "payment_lines", "note"]];
-  for (const o of res.orders) rows.push([o.line, o.id, o.currency, money(o.due, o.currency, eo), money(o.paid, o.currency, eo), money(o.refunded, o.currency, eo), money(o.net, o.currency, eo), money(o.diff, o.currency, eo), o.status, STATUS_UA[o.status], o.needsReview ? "yes" : "no", o.paymentLines.join(" "), o.note]);
-  for (const e of res.rowErrors.filter(e => e.file === "orders")) rows.push([e.line, e.id, "", "", "", "", "", "", "ROW_ERROR", e.issues.join(" "), "yes", "", "рядок не оброблено"]);
+  const rows = [["order_line", "order_id", "currency", "due", "counted_paid", "counted_refunded", "counted_net", "difference_counted", "uncertain_net", "uncertain_rows_other", "status", "status_ua", "status_by_counted_rows_only", "counted_payment_lines", "uncertain_payment_lines", "note"]];
+  for (const o of res.orders) rows.push([new Num(o.line), o.id, o.currency, money(o.due, o.currency, eo), money(o.paid, o.currency, eo), money(o.refunded, o.currency, eo), money(o.net, o.currency, eo), money(o.diff, o.currency, eo), money(o.uncertain, o.currency, eo), new Num(o.uncertainOther), o.status, STATUS_UA[o.status], o.basis ? STATUS_UA[o.basis] : "", o.countedLines.join(" "), o.uncertainLines.join(" "), o.note]);
+  for (const e of res.rowErrors.filter(e => e.file === "orders")) rows.push([new Num(e.line), e.id, "", "", "", "", "", "", "", "", "ROW_ERROR", e.issues.join(" "), "", "", "", "рядок не оброблено"]);
   rows.push([]); rows.push(["", res.disclaimer]);
+  rows.push(["", `Порожній статус оплати: ${res.policy.emptyStatus === "settled" ? "успішна операція (за вашим підтвердженням політики джерела)" : "невідомо"}`]);
   return toCSV(rows, eo.delimiter);
 }
 
 export function paymentsReportCSV(res, opts) {
   const eo = exportOpts(opts);
-  const rows = [["payment_line", "payment_id", "order_ref", "currency", "amount", "kind", "status", "status_ua", "note"]];
-  for (const p of res.payments) rows.push([p.line, p.payment_id, p.ref, p.currency, money(p.amount, p.currency, eo), p.isRefund ? "refund" : "payment", p.status, STATUS_UA[p.status], p.note]);
-  for (const e of res.rowErrors.filter(e => e.file === "payments")) rows.push([e.line, e.id, "", "", "", "", "ROW_ERROR", e.issues.join(" "), "рядок не оброблено"]);
+  const rows = [["payment_line", "payment_id", "order_ref", "currency", "amount", "kind", "bucket", "status", "status_ua", "note"]];
+  for (const p of res.payments) rows.push([new Num(p.line), p.payment_id, p.ref, p.currency, p.amount === null || !p.currency ? "" : money(p.amount, p.currency, eo), p.amount === null ? "" : p.isRefund ? "refund" : "payment", BUCKET_UA[p.bucket], p.status, STATUS_UA[p.status], p.note]);
   rows.push([]); rows.push(["", res.disclaimer]);
   return toCSV(rows, eo.delimiter);
 }
