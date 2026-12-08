@@ -21,9 +21,10 @@ const ownerInit = seed => `sessionStorage.setItem("pv.mode", JSON.stringify("own
   await pg.click('[data-cid="hero-account"]');
   const w0 = await pg.$eval('[data-cid="hero-account"]', e => e.getBoundingClientRect().width);
   let hs = await pg.$$(".ed-handle"); let r = await hs[1].boundingBox();
-  await pg.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await pg.mouse.down(); await pg.mouse.move(r.x + 120, r.y + 40, { steps: 6 }); await pg.mouse.up(); await pg.waitForTimeout(200);
+  await pg.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await pg.mouse.down(); await pg.mouse.move(r.x - 240, r.y + 40, { steps: 6 }); await pg.mouse.up(); await pg.waitForTimeout(200);
   const w1 = await pg.$eval('[data-cid="hero-account"]', e => [e.getBoundingClientRect().width, e.style.width, e.style.minHeight]);
-  P("editor/drag resize", w1[0] > w0 && /%/.test(w1[1]), { w0, w1 });
+  // INTEGRATION-001: the main action is full width by default, so the resize check now shrinks it (still a % width, editable)
+  P("editor/drag resize", w1[0] < w0 && /%/.test(w1[1]) && w1[1] !== "100%", { w0, w1 });
   await pg.screenshot({ path: `${OUT}/editor_resize.png` });
   await pg.click('[aria-label="undo"]');
   const order = () => pg.$$eval('[data-cid]', es => es.filter(e => !e.parentElement.closest("[data-cid]")).map(e => e.dataset.cid));
