@@ -3,6 +3,7 @@
 import { h, t, L, BASE, auth, ownerKV, download, sb } from "../core.js";
 import { itemCard, badge, STATUS } from "./catalog.js";
 import { checkSpec } from "../ds/conformance.js";
+import { createNav, flowDiagram } from "../ds/nav.js";
 
 export const PAGES = ["home", "account", "owner"];
 const when = s => s ? new Date(s).toLocaleString() : "—";
@@ -34,12 +35,12 @@ async function catalogTab(box) {
   draw();
 }
 
-async function requestsTab(box) {
+async function requestsTab(box, ctx) {
   const list = ((await ownerKV.get("uvt.requests")) || []).slice().reverse();
   const txt = h("textarea", { placeholder: L("Describe a new feature or research task…", "Опишіть нову функцію чи дослідницьке завдання…") });
   const kind = h("select", { class: "field", style: "margin-bottom:8px" },
     [["feature", L("New feature", "Нова функція")], ["research", L("Research", "Дослідження")], ["design", L("Design", "Дизайн")]].map(([v, l]) => h("option", { value: v }, l)));
-  const save = async (all) => { await ownerKV.set("uvt.requests", all.slice(-500)); requestsTab(box); };
+  const save = async (all) => { await ownerKV.set("uvt.requests", all.slice(-500)); ctx?.clearDraft?.(); requestsTab(box, ctx); };   // saved: the draft copy is no longer needed
   box.replaceChildren(
     h("p", { class: "note" }, L("Requests from text commands and buttons. The executor today is the manual Claude bridge: Claude reads this list in a project thread and answers with a new version.",
       "Запити з текстових команд і кнопок. Виконавець зараз — ручний міст Claude: Claude читає цей список у треді проєкту й відповідає новою версією.")),
@@ -104,21 +105,118 @@ async function specsTab(box) {
       : h("p", { class: "note" }, L("No video specs.", "Специфікацій немає.")));
 }
 
+// ---- YUVI-DESIGN-NAVIGATION-001: the cabinet is one folder tree (ds/nav.js). One screen = one level; «Назад» and «Головна» on every
+// nested level; the last level opens the real tool (catalog, requests, versions, video specs) or a real inventory record.
+// The inventory is private: the owner imports UVT-INVENTORY.json into owner_kv "uvt.inventory.v1" (like the catalog); this public
+// file ships only the folder names. Nothing here writes except the existing import / request buttons.
+const INV_KEY = "uvt.inventory.v1";
+const INV_STATUS = { production_confirmed: ["Confirmed in production", "Підтверджено виробництвом"], integrated: ["Integrated", "Інтегровано"],
+  tested: ["Tested", "Протестовано"], implemented: ["Implemented", "Реалізовано"], developed: ["Developed", "Розроблено"], planned: ["Planned", "Заплановано"] };
+const INV_PLACE = { deployed_function: ["products"], verified_mechanism: ["tech"], research: ["research", "research"], experiment: ["research", "experiment"],
+  rejected_approach: ["research", "rejected"], prototype: ["dev", "prototype"], open_task: ["dev", "tasks"] };
+const short = s => String(s || "").split(/\s[(—:]|\s-\s/)[0].trim() || String(s || "");
+const stLabel = s => INV_STATUS[s] ? L(...INV_STATUS[s]) : (s || "—");
+let invP = null;
+const inventory = () => (invP ||= ownerKV.get(INV_KEY).then(j => (j && Array.isArray(j.items)) ? j : null).catch(() => null));
+const pathOf = it => [...(INV_PLACE[it.type] || ["dev", "prototype"]), it.id];
+
+function importNode() {
+  return { id: "import", label: L("Import inventory", "Імпорт інвентарю"), render: box => {
+    const msg = h("p", { class: "yv-err", role: "alert" });
+    const file = h("input", { type: "file", accept: "application/json", class: "yv-sr", id: "inv-file", onchange: async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try { const j = JSON.parse(await f.text());
+        if (!String(j.schema || "").startsWith("uvt.inventory/") || !Array.isArray(j.items)) throw new Error(L("not a uvt.inventory file", "це не файл uvt.inventory"));
+        await ownerKV.set(INV_KEY, j); location.reload(); }                 // the level stays in the address, so the reload opens the same place
+      catch (x) { msg.textContent = L("Error: ", "Помилка: ") + x.message; }
+    } });
+    box.append(h("p", { class: "yv-msg" }, L("The UVT inventory is not in your private store yet. Import UVT-INVENTORY.json from the project files (uvt/inventory-live003/); it stays private in your account.",
+      "Інвентаря UVT ще немає у вашому приватному сховищі. Імпортуйте UVT-INVENTORY.json з файлів проєкту (uvt/inventory-live003/); він лишається приватним у вашому акаунті.")),
+      h("label", { class: "yv-btn yv-btn--primary yv-btn--block", for: "inv-file" }, L("Choose file", "Вибрати файл")), file, msg);
+  } };
+}
+function invFolder(type, id, en, uk, extra = []) {
+  return { id, label: L(en, uk), children: async () => {
+    const inv = await inventory();
+    if (!inv) return [...extra, importNode()];
+    return [...extra, ...inv.items.filter(i => i.type === type).map(it => itemNode(it, inv))];
+  } };
+}
+function itemNode(it, inv) { return { id: it.id, label: short(it.title_uk || it.id), hint: stLabel(it.status), render: (box, ctx) => itemScreen(box, ctx, it, inv) }; }
+
+function itemScreen(box, ctx, it, inv) {
+  const by = new Map(inv.items.map(x => [x.id, x]));
+  const node = (ref, label) => { const x = by.get(ref); return x ? { id: x.id, label: short(x.title_uk || x.id), onOpen: () => ctx.open(pathOf(x)) } : { id: "ext:" + ref, label: short(ref) }; };
+  const cap = (arr, side) => { const a = (arr || []).map(String).filter(Boolean); const shown = a.slice(0, 4).map(r => node(r));
+    if (a.length > 4) shown.push({ id: "more:" + side, label: L(`+${a.length - 4} more`, `ще ${a.length - 4}`) }); return shown; };
+  const deps = cap(it.dependencies, "d"), reuse = cap(it.reuse_by, "r"), me = { id: it.id, label: short(it.title_uk || it.id), current: true };
+  const rows = [deps, [me], reuse].filter(r => r.length);
+  const links = [...deps.filter(d => !d.id.startsWith("more:")).map(d => [d.id, me.id]), ...reuse.filter(r => !r.id.startsWith("more:")).map(r => [me.id, r.id])];
+  const kv = (k, v) => v ? h("tr", {}, h("th", { style: "width:34%" }, k), h("td", {}, v)) : null;
+  const src = it.source || {}, run = it.run || {}, test = it.test || {};
+  const list = a => (a && a.length) ? h("ul", { class: "yv-list" }, a.map(x => h("li", {}, /^https:\/\//.test(x) ? h("a", { href: x, target: "_blank", rel: "noopener noreferrer" }, x) : x))) : null;
+  const txt = h("textarea", { class: "yv-input", name: "improve", placeholder: L("What should be improved?", "Що покращити?") });
+  const res = h("p", { class: "yv-msg", role: "status" });
+  box.append(...[                                               // DOM append would print "null" for an absent part: filter first
+    h("p", { class: "yv-sub" }, it.purpose || ""),
+    h("p", {}, h("span", { class: "yv-status" + (/tested|integrated|production/.test(it.status) ? " yv-status--ok" : "") }, stLabel(it.status)), " · ", h("span", { class: "yv-code" }, it.id)),
+    links.length ? flowDiagram(rows, links, { label: L("Dependencies and reuse", "Залежності й повторне використання") }) : null,
+    h("details", { class: "yv-more" }, h("summary", {}, L("Source and version", "Джерело й версія")), h("table", { class: "yv-table" },
+      kv(L("Repository", "Репозиторій"), src.repo), kv(L("Branch", "Гілка"), src.branch), kv(L("Commit", "Коміт"), src.commit), kv("PR", (src.pr || []).length ? [].concat(src.pr).join(", ") : null), kv(L("Version", "Версія"), it.version))),
+    h("details", { class: "yv-more" }, h("summary", {}, L("Run and test", "Запуск і перевірка")), h("table", { class: "yv-table" },
+      kv(L("Can run", "Запуск"), run.can_run), kv(L("How", "Як"), run.how), kv(L("Blocker", "Блокер"), run.blocker),
+      kv(L("Test", "Тест"), test.method), kv(L("Result", "Результат"), test.last_result), kv(L("Date", "Дата"), test.date))),
+    (it.limitations || []).length ? h("details", { class: "yv-more" }, h("summary", {}, L("Limitations", "Обмеження")), list(it.limitations)) : null,
+    (it.evidence || []).length ? h("details", { class: "yv-more" }, h("summary", {}, L("Evidence", "Докази")), list(it.evidence)) : null,
+    h("label", { class: "yv-field-label", for: "improve-" + it.id }, L("Order an improvement", "Замовити покращення")),
+    Object.assign(txt, { id: "improve-" + it.id }),
+    h("button", { class: "yv-btn", style: "margin-top:8px", onclick: async () => {
+      if (!txt.value.trim()) return;
+      try { const all = (await ownerKV.get("uvt.requests")) || [];
+        all.push({ id: "req-" + Date.now().toString(36), at: new Date().toISOString(), kind: "improve", target: it.id, text: txt.value.trim(), status: "waiting", executor: "manual-claude-bridge" });
+        await ownerKV.set("uvt.requests", all.slice(-500)); txt.value = ""; ctx.clearDraft();
+        res.textContent = L("Saved. Status: waiting for the executor (manual Claude bridge).", "Збережено. Статус: очікує виконавця (ручний міст Claude)."); }
+      catch (x) { res.textContent = L("Error: ", "Помилка: ") + x.message; }
+    } }, L("Save request", "Зберегти запит")), res].filter(Boolean));
+}
+
+export function ownerTree() {
+  return { id: "", label: "YuVi", children: [
+    { id: "products", label: L("Products", "Продукти"), icon: "tools", children: async () => {
+      const inv = await inventory();
+      return [{ id: "pages", label: L("Site pages", "Сторінки сайту"), render: versionsTab }, { id: "specs", label: L("Video specs", "Специфікації відео"), render: specsTab },
+        ...(inv ? inv.items.filter(i => i.type === "deployed_function").map(it => itemNode(it, inv)) : [importNode()])];
+    } },
+    { id: "tech", label: L("Technologies", "Технології"), icon: "cube", children: async () => {
+      const inv = await inventory();
+      return [{ id: "catalog", label: L("Technology catalog", "Каталог технологій"), render: catalogTab },
+        ...(inv ? inv.items.filter(i => i.type === "verified_mechanism").map(it => itemNode(it, inv)) : [importNode()])];
+    } },
+    { id: "research", label: L("Research", "Дослідження"), icon: "lab", children: [
+      invFolder("research", "research", "Research", "Дослідження"), invFolder("experiment", "experiment", "Experiments", "Експерименти"),
+      invFolder("rejected_approach", "rejected", "Rejected approaches", "Відхилені підходи")] },
+    { id: "dev", label: L("Development", "Розробки"), icon: "code", children: [
+      { id: "requests", label: L("Requests", "Запити"), render: requestsTab },
+      invFolder("prototype", "prototype", "Prototypes", "Прототипи"), invFolder("open_task", "tasks", "Open tasks", "Відкриті завдання")] },
+  ] };
+}
+const LEGACY = { catalog: "tech/catalog", requests: "dev/requests", versions: "products/pages", specs: "products/specs" };   // old tab links keep working
+
 export async function mount(root) {
   if (!auth.owner) {
     root.append(h("div", { class: "tool" }, h("p", {}, L("This area is for the owner only.", "Цей розділ лише для власника.")),
       h("a", { class: "btn primary", href: BASE + "account/" }, L("Sign in", "Увійти"))));
     return;
   }
-  const TABS = [["catalog", L("Technologies", "Технології"), catalogTab], ["requests", L("Requests", "Запити"), requestsTab], ["versions", L("Versions", "Версії"), versionsTab],
-    ["specs", L("Video specs", "Специфікації"), specsTab]];
-  const box = h("div", { style: "margin-top:14px" });
-  const seg = h("div", { class: "seg", role: "tablist" });
-  const open = k => { const tab = TABS.find(x => x[0] === k) || TABS[0]; for (const b of seg.children) b.setAttribute("aria-pressed", String(b.dataset.k === tab[0]));
-    history.replaceState(null, "", "#" + tab[0]); box.replaceChildren(h("p", { class: "note" }, L("Loading…", "Завантаження…")));
-    Promise.resolve(tab[2](box)).catch(e => box.replaceChildren(h("p", { class: "err" }, e.message))); };
-  for (const [k, label] of TABS) { const b = h("button", { type: "button", "data-k": k, onclick: () => open(k) }, label); seg.append(b); }
-  root.append(h("p", { class: "note" }, L("Tip: on any page, tap Edit to change the design or give a text command.", "Порада: на будь-якій сторінці натисніть «Редагувати», щоб змінити дизайн або дати текстову команду.")), seg, box);
-  open(location.hash.slice(1));
-  addEventListener("hashchange", () => open(location.hash.slice(1)));
+  const old = LEGACY[location.hash.slice(1)]; if (old) history.replaceState(null, "", "#/" + old);
+  // the part of the screen covered by fixed bars and buttons at the bottom (phone tab bar, the editor's «Редагувати», preview bar)
+  const covered = () => { let top = innerHeight;
+    for (const e of document.querySelectorAll(".tabbar, .ed-fab, .yv-vbar")) { const r = e.getBoundingClientRect();
+      if (getComputedStyle(e).display !== "none" && r.height && r.top > innerHeight / 2) top = Math.min(top, r.top); }
+    return innerHeight - top; };
+  const nav = createNav(root, { tree: ownerTree(), title: L("Owner cabinet", "Кабінет власника"), storageKey: "yv.owner.nav", bottomInset: covered,
+    labels: L({ back: "Back", home: "Home", prev: "Previous", next: "Next", page: (i, n) => `${i} of ${n}`, loading: "Loading…", error: "Could not open: ",
+      empty: "Nothing here yet.", retry: "Try again", scheme: "Scheme of links" }, {}) });
+  new MutationObserver(() => nav.layout()).observe(document.body, { childList: true });   // the editor adds «Редагувати» after this tool mounts
+  return nav.ready;
 }

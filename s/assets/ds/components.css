@@ -159,3 +159,49 @@ dialog.yv-dialog::backdrop { background: rgba(0, 0, 0, .7); }
 
 @media (min-width: 720px) { .yv-page { padding-top: var(--yv-s6); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ---------- navigation (YUVI-DESIGN-NAVIGATION-001, candidate; used by ds/nav.js) ----------
+   One screen = one level: blocks of the current level fit the visible area (ds/nav.js moves the rest to pages, it never
+   shrinks text or targets). «Назад» and «Головна» stay in the same place on every level. Block-and-line schemes (.yv-flow)
+   only for real links. Keep this section LAST in the file (the design thread appends its changes before it). */
+.yv-nav { --yv-nav-block: 64px; --yv-nav-radius: max(var(--yv-radius), 14px); display: flex; flex-direction: column; }
+.yv-nav__bar { display: grid; grid-template-columns: var(--yv-target) minmax(0, 1fr) var(--yv-target); align-items: center; gap: var(--yv-s2);
+  min-height: 56px; margin-bottom: var(--yv-s3); }
+.yv-nav__title { margin: 0; text-align: center; font-size: var(--yv-fs-l); font-weight: 600; letter-spacing: -0.01em; line-height: 1.25;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; outline: none; }
+.yv-nav__title:focus-visible { box-shadow: var(--yv-focus); }
+.yv-nav__btn { display: inline-flex; align-items: center; justify-content: center; width: var(--yv-target); height: var(--yv-target); padding: 0;
+  border: 1px solid var(--yv-border); border-radius: 50%; background: var(--yv-surface-1); color: var(--yv-text); cursor: pointer;
+  -webkit-tap-highlight-color: transparent; }
+.yv-nav__btn .yv-icon { width: 20px; height: 20px; }
+.yv-nav__btn[aria-disabled="true"] { visibility: hidden; }   /* start screen: nothing to go back to; the bar keeps its place */
+.yv-nav__ico { display: inline-flex; color: var(--yv-text-2); }
+.yv-nav__grid { display: grid; grid-template-columns: repeat(var(--yv-nav-cols, 2), minmax(0, 1fr)); gap: var(--yv-s3);
+  grid-auto-rows: minmax(var(--yv-nav-block), 112px); }
+.yv-nav__block { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--yv-s1); min-width: 0;
+  min-height: var(--yv-nav-block); padding: var(--yv-s3); border: 1px solid var(--yv-border); border-radius: var(--yv-nav-radius);
+  background: var(--yv-surface-1); color: var(--yv-text); font: inherit; font-size: var(--yv-fs-m); font-weight: 500; text-align: center;
+  cursor: pointer; transition: background var(--yv-motion); -webkit-tap-highlight-color: transparent; }
+.yv-nav__block:hover, .yv-nav__block:active { background: var(--yv-surface-2); }
+.yv-nav__block--ico { align-items: flex-start; text-align: left; justify-content: space-between; }
+.yv-nav__label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.3; }
+.yv-nav__hint { color: var(--yv-text-2); font-size: var(--yv-fs-xs); font-weight: 400; }
+.yv-nav__pager { display: flex; align-items: center; justify-content: space-between; gap: var(--yv-s2); margin-top: var(--yv-s3); }
+.yv-nav__pager[hidden] { display: none; }
+.yv-nav__pager span { color: var(--yv-text-2); font-size: var(--yv-fs-s); font-variant-numeric: tabular-nums; }
+.yv-nav--in-fwd { animation: yv-nav-in-fwd var(--yv-motion) ease-out; }
+.yv-nav--in-back { animation: yv-nav-in-back var(--yv-motion) ease-out; }
+@keyframes yv-nav-in-fwd { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+@keyframes yv-nav-in-back { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
+
+/* scheme of blocks and lines (flowDiagram): lines only for listed links */
+.yv-flow { position: relative; display: flex; flex-direction: column; gap: 28px; padding: var(--yv-s1) 0; }
+.yv-flow__lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.yv-flow__lines path { fill: none; stroke: var(--yv-text-3); stroke-width: 1.5; }
+.yv-flow__row { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--yv-s2); }
+.yv-flow__node { display: inline-flex; align-items: center; justify-content: center; min-height: var(--yv-target); max-width: 100%; padding: 6px var(--yv-s3);
+  border: 1px solid var(--yv-border); border-radius: var(--yv-nav-radius, var(--yv-radius)); background: var(--yv-surface-1); color: var(--yv-text);
+  font: inherit; font-size: var(--yv-fs-s); text-align: center; overflow-wrap: anywhere; }
+button.yv-flow__node { cursor: pointer; }
+button.yv-flow__node:hover { background: var(--yv-surface-2); }
+.yv-flow__node--current { border-color: var(--yv-text); font-weight: 600; }
