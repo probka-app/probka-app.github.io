@@ -32,6 +32,10 @@ export const ICONS = {
   cube: '<path d="M12 3.8l7.5 4.2v8L12 20.2 4.5 16V8z"/><path d="M4.5 8L12 12.2 19.5 8M12 12.2v8"/>',
   edit: '<path d="M5 19l1-4 9.5-9.5 3 3L9 18z"/><path d="M13.5 7.5l3 3"/>',
   dot: '<circle cx="12" cy="12" r="2.5"/>',
+  // --- NAVIGATION-001 candidates (shared folder navigation, ds/nav.js)
+  back: '<path d="M19 12H5.5"/><path d="M11 6l-6 6 6 6"/>',
+  code: '<path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5"/><path d="M13.5 5.5l-3 13"/>',
+  next: '<path d="M9.5 6l6 6-6 6"/>',
 };
 // legacy emoji in older PageSpecs / imported catalogs → nearest DS icon (rendered in the neutral text colour)
 export const EMOJI = { "🏠": "home", "🧰": "tools", "🧪": "lab", "🎞️": "film", "👤": "user", "🖼️": "image", "🎚️": "wave", "🔍": "frame", "🎥": "clip",
