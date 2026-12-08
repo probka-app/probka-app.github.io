@@ -76,8 +76,8 @@ const FIT = () => {
     const pg = await newPage({ viewport: { width: w, height: h } });
     await open(pg); const r0 = await pg.evaluate(FIT);
     // 320x568 (smallest phone): with the editable page heading, the 4 start blocks may come in 2 portions; never scroll or shrink
-    const ok0 = r0.fits && !r0.overflowX && r0.minLabel >= 16 && (r0.blocks === 4 || (w === 320 && r0.pager === "1 з 2"));
-    P(`fit/${name}/root: ${w === 320 ? "4 blocks, in portions if needed" : "4 blocks on one screen"}`, ok0, r0);
+    const ok0 = r0.fits && !r0.overflowX && r0.minLabel >= 16 && (r0.blocks === 5 || (w === 320 && r0.pager === "1 з 3") || (h < 400 && r0.pager === "1 з 2"));   // LIVE-004: 5th block (Workspace); landscape 390 px high shows it in 2 portions
+    P(`fit/${name}/root: ${w === 320 || h < 400 ? "5 blocks, in portions if needed" : "5 blocks on one screen"}`, ok0, r0);
     await pg.screenshot({ path: `${OUT}/root_${w}x${h}.png` });
     await open(pg, "#/dev/prototype"); const r1 = await pg.evaluate(FIT);
     P(`fit/${name}/52 prototypes: shown in pages, nothing below the fold, text not reduced`, r1.fits && !!r1.pager && r1.minLabel >= 16 && r1.minBlockH >= 64 && !r1.overflowX, r1);
