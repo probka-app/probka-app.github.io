@@ -114,6 +114,9 @@ export async function mount(root) {
     history.replaceState(null, "", "#" + tab[0]); box.replaceChildren(h("p", { class: "note" }, L("Loading…", "Завантаження…")));
     Promise.resolve(tab[2](box)).catch(e => box.replaceChildren(h("p", { class: "err" }, e.message))); };
   for (const [k, label] of TABS) { const b = h("button", { type: "button", "data-k": k, onclick: () => open(k) }, label); seg.append(b); }
+  // LIVE-001: вхід у приватний YuVi Workspace (Cloudflare Access + перевірка власника на сервері). Тут лише посилання, жодних приватних даних.
+  root.append(h("p", { class: "note" }, h("a", { class: "btn primary", style: "display:inline-flex;align-items:center", href: "https://yuvi-workspace.pages.dev/#w", target: "_blank", rel: "noopener noreferrer" },
+    L("Open YuVi Workspace (private): all developments", "Відкрити YuVi Workspace (приватно): усі розробки"))));
   root.append(h("p", { class: "note" }, L("Tip: on any page, tap ✏️ Edit to change the design or give a text command.", "Порада: на будь-якій сторінці натисніть ✏️ Редагувати, щоб змінити дизайн або дати текстову команду.")), seg, box);
   open(location.hash.slice(1));
   addEventListener("hashchange", () => open(location.hash.slice(1)));
