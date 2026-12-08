@@ -180,6 +180,17 @@ function itemScreen(box, ctx, it, inv) {
     } }, L("Save request", "Зберегти запит")), res].filter(Boolean));
 }
 
+// LIVE-001 / PR #37 merged into the tree (LIVE-004): entry to the private YuVi Workspace. Access is checked by Cloudflare Access and the
+// Workspace server (owner e-mail list), never by this public file: here is only the link, no private data.
+const WORKSPACE_URL = "https://yuvi-workspace.pages.dev/#w";
+function workspaceNode() {
+  return { id: "workspace", label: L("Private Workspace", "Приватний Workspace"), icon: "key", render: box => box.append(
+    h("p", { class: "yv-msg" }, L("All developments, originals, versions and isolated labs. Opens in a new tab; Cloudflare Access asks for the owner e-mail.",
+      "Усі розробки, оригінали, версії та ізольовані лабораторії. Відкривається в новій вкладці; Cloudflare Access запитає e-mail власника.")),
+    h("a", { class: "yv-btn yv-btn--primary yv-btn--block", href: WORKSPACE_URL, target: "_blank", rel: "noopener noreferrer" },
+      L("Open YuVi Workspace", "Відкрити YuVi Workspace"))) };
+}
+
 export function ownerTree() {
   return { id: "", label: "YuVi", children: [
     { id: "products", label: L("Products", "Продукти"), icon: "tools", children: async () => {
@@ -198,6 +209,7 @@ export function ownerTree() {
     { id: "dev", label: L("Development", "Розробки"), icon: "code", children: [
       { id: "requests", label: L("Requests", "Запити"), render: requestsTab },
       invFolder("prototype", "prototype", "Prototypes", "Прототипи"), invFolder("open_task", "tasks", "Open tasks", "Відкриті завдання")] },
+    workspaceNode(),
   ] };
 }
 const LEGACY = { catalog: "tech/catalog", requests: "dev/requests", versions: "products/pages", specs: "products/specs" };   // old tab links keep working

@@ -138,6 +138,11 @@ const FIT = () => {
   await open(pg, "#versions");
   P("legacy tab link #versions → Продукти/Сторінки сайту", pg.url().endsWith("#/products/pages") && (await title(pg)) === "Сторінки сайту", { url: pg.url() });
 
+  // LIVE-004: PR #37 entry is one block of the tree (not a second menu); a plain link that opens a new tab, nothing private on this page
+  await open(pg, "#/workspace");
+  const ws = await pg.locator(".yv-nav a.yv-btn").first().evaluate(a => ({ href: a.href, target: a.target, rel: a.rel }));
+  P("workspace/leaf is one block with the private Workspace link", (await title(pg)) === "Приватний Workspace" && ws.href === "https://yuvi-workspace.pages.dev/#w" && ws.target === "_blank" && /noopener/.test(ws.rel), ws);
+
   // drafts: an unsaved request survives back, home and a reload; saving clears the draft
   await open(pg, "#/dev/requests");
   await pg.fill("textarea", "Чернетка запиту: перевірка навігації");
