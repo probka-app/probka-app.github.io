@@ -9,6 +9,12 @@ export const CFG = {
 const SESSION_KEY = "sb-zgkrtlpgozqjrmxbksld-auth-token";               // shared with the current site (same origin)
 
 // ---------- small utils
+import { iconSvg, EMOJI } from "./ds/icons.js";
+import { variantBar } from "./ds/variant.js";
+// YuVi DS icon as an element (fixed SVG strings from ds/icons.js only; never user text)
+export function icon(name) { const s = document.createElement("span"); s.innerHTML = iconSvg(name); return s.firstChild; }
+// a card icon from content: a known legacy emoji becomes the matching small DS icon, anything else stays short text
+export function glyph(v) { const s = String(v ?? ""); return Object.hasOwn(EMOJI, s) ? icon(s) : s.slice(0, 4); }
 export const $ = (s, r = document) => r.querySelector(s);
 export function h(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -190,7 +196,7 @@ export function renderComponent(c, ctx) {
     case "button": el = h("a", { class: "c-button" + (p.variant === "primary" ? " primary" : ""), href: safeHref(p.href) }, t(p.text)); break;
     case "grid": el = h("div", { class: "c-grid" }, (c.children || []).map(k => renderComponent(k, ctx))); break;
     case "card": el = h(p.href ? "a" : "div", { class: "c-card", href: p.href ? safeHref(p.href) : null },
-      p.icon ? h("div", { class: "ico", "aria-hidden": "true" }, String(p.icon).slice(0, 4)) : null, h("h3", {}, t(p.title)), h("p", {}, t(p.text)),
+      p.icon ? h("div", { class: "ico", "aria-hidden": "true" }, glyph(p.icon)) : null, h("h3", {}, t(p.title)), h("p", {}, t(p.text)),
       p.badge ? h("span", { class: "badge " + (["ok", "warn", "bad"].includes(p.tone) ? p.tone : "") }, t(p.badge)) : null); break;
     case "image": el = h("figure", { class: "c-image", style: "margin:0" }, h("img", { src: safeHref(p.src), alt: t(p.alt), loading: "lazy" })); break;
     case "tool": el = h("div", { class: "c-tool" }); if (TOOL_ACTIONS.includes(p.action)) ctx.tools.push([el, p.action, p]); break;
@@ -231,16 +237,16 @@ export async function specHash(spec) {
 }
 
 // ---------- shell
-const NAV = [["", "🏠", "Home", "Головна"], ["account/", "👤", "Account", "Акаунт"]];   // D-01c: no product pages
+const NAV = [["", "home", "Home", "Головна"], ["account/", "user", "Account", "Акаунт"]];   // D-01c: no product pages
 function shell(page) {
   const here = location.pathname;
   const cur = p => BASE + p === here ? "page" : null;
   const top = h("header", { class: "top" }, h("div", { class: "wrap" },
-    h("a", { class: "logo", href: BASE }, "YuVi ", h("b", {}, "Studio")),
+    h("a", { class: "logo", href: BASE }, "YuVi", h("b", {}, "Studio")),
     h("nav", { "aria-label": "main" }, NAV.map(([p, , en, uk]) => h("a", { href: BASE + p, "aria-current": cur(p) }, L(en, uk)))),
     h("button", { class: "chip", onclick: () => setLang(LANG === "uk" ? "en" : "uk"), "aria-label": "language" }, LANG === "uk" ? "EN" : "UA"),
     auth.owner ? h("a", { class: "chip", href: BASE + "owner/" }, L("Owner", "Власник")) : null));
-  const tab = h("nav", { class: "tabbar", "aria-label": "tabs" }, NAV.map(([p, i, en, uk]) => h("a", { href: BASE + p, "aria-current": cur(p) }, h("span", {}, i), L(en, uk))));
+  const tab = h("nav", { class: "tabbar", "aria-label": "tabs" }, NAV.map(([p, i, en, uk]) => h("a", { href: BASE + p, "aria-current": cur(p) }, icon(i), L(en, uk))));
   return { top, tab };
 }
 
@@ -259,23 +265,25 @@ export async function boot(rerender = false) {
   booted = true;
   const res = await fetch(BASE + "specs/" + page + ".json", { cache: "no-cache" });
   let spec = await res.json();
-  let source = "public", global = null;
-  if (auth.owner) {                                         // owner sees the approved private version (or the working draft)
+  let source = "public", global = null, draft = null;
+  if (auth.owner) {                                         // owner sees the approved private version; the working draft only in the editor (R3+)
     try {
       const rec = await ownerKV.get("uvt.page." + page);
-      const pick = rec?.draft || (rec?.versions || []).find(v => v.v === rec.approved)?.spec;
-      if (pick?.components) { spec = pick; source = rec?.draft ? "draft" : "approved"; }
+      const appr = (rec?.versions || []).find(v => v.v === rec.approved)?.spec;
+      if (appr?.components) { spec = appr; source = "approved"; }
+      if (rec?.draft?.components) draft = rec.draft;
     } catch { /* keep public spec */ }
     try { global = await ownerKV.get("uvt.global"); } catch {}
   }
   const { top, tab } = shell(page);
   const main = h("main", {}, h("div", { class: "wrap", id: "page" }));
   document.body.replaceChildren(top, main, tab);
+  const vb = variantBar(LANG === "uk"); if (vb) document.body.append(vb);   // preview-only (?yv=), see ds/variant.js
   await renderPage(mergeGlobal(spec, global), $("#page"), {});
   window.YS = { spec, page, source };
   if (auth.owner) {
     const ed = await import(BASE + "assets/editor.js");
-    ed.attach({ page, spec, global, source, root: $("#page") });
+    ed.attach({ page, spec: draft || spec, approvedSpec: spec, global, source: draft ? "draft" : source, root: $("#page") });
   }
 }
 if (!window.YS_NO_BOOT) boot().catch(e => { document.body.append(h("p", { class: "err", style: "padding:16px" }, "Error: " + e.message)); });

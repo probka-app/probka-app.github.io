@@ -1,6 +1,6 @@
 // Technology catalog cards for the owner cabinet (private catalog in owner_kv "uvt.catalog.v1").
 // D-01c: the public catalog page and the R1 tool self-tests are retired from the active site (D-01, D-05).
-import { h, t, L, BASE, ownerKV } from "../core.js";
+import { h, t, L, BASE, ownerKV, glyph } from "../core.js";
 
 export const STATUS = {
   site: ["ok", "Works on this site", "Працює на сайті"], local: ["ok", "Verified locally", "Перевірено локально"],
@@ -22,10 +22,10 @@ export function itemCard(it, { owner = false } = {}) {
   const ask = owner ? h("button", { class: "btn", onclick: async e => {
     const text = prompt(L("What should be improved?", "Що покращити?")); if (!text) return;
     try { await requestImprovement(it, text); res.textContent = L("Saved. Status: waiting for the executor (manual Claude bridge).", "Збережено. Статус: очікує виконавця (ручний міст Claude)."); }
-    catch (er) { res.textContent = "❌ " + er.message; }
+    catch (er) { res.textContent = L("Error: ", "Помилка: ") + er.message; }
   } }, L("Order improvement", "Замовити покращення")) : null;
   return h("article", { class: "c-card", id: it.id },
-    h("div", { class: "ico", "aria-hidden": "true" }, it.icon || "•"), h("h3", {}, t(it.name)), h("p", {}, t(it.purpose)), badge(it.status),
+    h("div", { class: "ico", "aria-hidden": "true" }, it.icon ? glyph(it.icon) : "•"), h("h3", {}, t(it.name)), h("p", {}, t(it.purpose)), badge(it.status),
     h("details", { style: "margin-top:10px" }, h("summary", {}, L("Details", "Деталі")),
       h("table", { class: "table" }, row("does", "What it does", "Що робить"), row("time", "Time", "Час"), row("cost", "Cost", "Вартість"),
         row("limits", "Limits", "Обмеження"), row("defects", "Known defects", "Відомі дефекти"),
