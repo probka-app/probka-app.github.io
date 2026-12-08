@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """YUVI-DESIGN-IMPLEMENT-001 checks for the shared YuVi design system (no dependencies; run: python3 tools/check_design.py).
-1. WCAG contrast of every text/accent pair on every surface, for each candidate variant A-D (ds/tokens.css + ds/variants.css).
+1. WCAG contrast of every text/accent pair on every surface, for each variant A-D (ds/tokens.css + ds/variants.css; D is the default block).
 2. Palette guard: the site's CSS may only use colours of the agreed palette (black, white, grays, blue, green, red)."""
 import re, sys
 from pathlib import Path
@@ -13,7 +13,9 @@ var_css = (DS / "ds/variants.css").read_text()
 def block(sel):
     out = {}
     for m in re.finditer(r"([^{}]+)\{([^}]*)\}", var_css):
-        if f'"{sel}"' in m.group(1):
+        head = m.group(1).strip()
+        # sel None = the default :root block of variants.css (variant D since the owner's decision of 2026-12-08)
+        if (sel is None and head.endswith(":root") and "data-yv-variant" not in head) or (sel and f'"{sel}"' in head):
             out.update(re.findall(r"--(yv-[a-z0-9-]+):\s*(#[0-9a-fA-F]{6})", m.group(2)))
     return out
 
@@ -35,7 +37,7 @@ RULES = [*[(t, s, 4.5) for t in ("yv-text", "yv-text-2", "yv-action", "yv-succes
          ("yv-action", "yv-bg", 3.0)]                      # focus ring
 bad = 0
 for v in "abcd":
-    t = {**tok, **block(v)}
+    t = {**tok, **block(None), **block(v)}
     for f, b, m in RULES:
         r = ratio(t[f], t[b]); ok = r >= m; bad += not ok
         print(f"{v.upper()} {'ok ' if ok else 'BAD'} {f:14s} {t[f]} on {b:13s} {t[b]} {r:5.2f}:1 (min {m})")
@@ -51,5 +53,7 @@ for f in ("app.css", "ds/components.css"):
     for m in re.finditer(r"([^{}]+)\{([^}]*)\}", (DS / f).read_text()):
         if re.search(r"(^|[;\s])color:\s*var\(--yv-text-3\)", m.group(2)):
             bad += 1; print(f"BAD text-3 used as a text colour in {f}: {m.group(1).strip()[:60]}")
+import subprocess
+if subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "ds_version.py")]).returncode: bad += 1
 print("design check:", "FAIL" if bad else "PASS", f"({bad} problems)")
 sys.exit(1 if bad else 0)

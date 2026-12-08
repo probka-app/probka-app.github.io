@@ -1,23 +1,37 @@
-/* YuVi Design System — CANDIDATE variants for the owner's choice (YUVI-DESIGN-IMPLEMENT-001). NOT APPROVED.
-   Two open questions from the owner's sources, shown together as 4 whole variants on the same real pages:
-     1) the main button: blue (DS v0.1) or white;
-     2) shape and surfaces: compact (radius 10, surfaces #101010/#181818) or soft (radius 18, slightly lighter surfaces #141414/#1f1f1f).
-   A = DS v0.1 as written (default, also when no variant is set) · B = white button · C = soft · D = soft + white button.
-   Blue stays the colour of links and focus in every variant; green/red stay status only; the background is always black.
-   A variant is switched on only by data-yv-variant on <html> (set by variant.js from ?yv=b|c|d in the private preview).
-   After the owner picks one, its values move into tokens.css and this file is deleted. */
-:root[data-yv-variant="b"], :root[data-yv-variant="d"] {
+/* YuVi Design System — variants (YUVI-DESIGN-IMPLEMENT-001; INTEGRATION-001).
+   Owner decision 2026-12-08 (YUVI-DESIGN-INTEGRATION-001): variant D is the visual basis for further integration.
+   So D is now the DEFAULT here (no attribute needed): white main button, soft shape (radius 18/12, surfaces #141414/#1f1f1f),
+   page margin 20–24 px, gap 12 px. Decision is for integration; merge/production still need separate approval.
+   A, B, C stay available ONLY in the private preview (?yv=a|b|c via variant.js) so the owner can still compare and edit:
+     A = DS v0.1 as written (blue button, compact) · B = white button, compact · C = blue button, soft.
+   Blue stays the colour of links and focus in every variant; green/red stay status only; the background is always black. */
+:root {
   --yv-primary-bg: #ffffff;
   --yv-primary-fg: #000000;
   --yv-primary-hover: #e6e6e6;
-}
-:root[data-yv-variant="c"], :root[data-yv-variant="d"] {
   --yv-surface-1: #141414;
   --yv-surface-2: #1f1f1f;
   --yv-border: #333333;
   --yv-radius: 18px;
   --yv-radius-s: 12px;
   --yv-card-pad: var(--yv-s4);
-  --yv-page-pad: 20px;      /* CTX-0030 candidate: outer margin 20-24 px */
-  --yv-gap: 12px;           /* CTX-0030 candidate: 12-16 px between choice cards */
+  --yv-page-pad: 20px;      /* owner 2026-12-08: page margin 20–24 px (24 px from 400 px wide, below) */
+  --yv-gap: 12px;           /* CTX-0030: 12-16 px between choice cards */
+}
+@media (min-width: 400px) { :root { --yv-page-pad: 24px; } }
+/* compact shape (A, B): DS v0.1 surfaces and radii */
+:root[data-yv-variant="a"], :root[data-yv-variant="b"] {
+  --yv-surface-1: #101010;
+  --yv-surface-2: #181818;
+  --yv-border: #292929;
+  --yv-radius: 10px;
+  --yv-radius-s: 6px;
+  --yv-card-pad: var(--yv-s3);
+  --yv-gap: var(--yv-s2);
+}
+/* blue main button (A, C): DS v0.1 */
+:root[data-yv-variant="a"], :root[data-yv-variant="c"] {
+  --yv-primary-bg: #60a5fa;
+  --yv-primary-fg: #000000;
+  --yv-primary-hover: #7cb5fb;
 }

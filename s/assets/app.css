@@ -1,6 +1,7 @@
 /* YuVi Studio (clean) — one stylesheet for site and editor (YUVI-DESIGN-IMPLEMENT-001).
    Everything visual comes from the shared YuVi Design System: ds/tokens.css (DS v0.1, PROPOSAL, byte copy from uvt-core a34730d)
-   and ds/components.css. ds/variants.css holds the CANDIDATE variants A–D for the owner's choice (off unless ?yv= is used).
+   and ds/components.css. ds/variants.css makes variant D the default (owner decision 2026-12-08, INTEGRATION-001);
+   A–C remain switchable in the private preview only (?yv=).
    Palette of UVT-CTX-0009 only: black background, white, gray, blue (main action, links, focus), green (success), red (error).
    No light theme: the background is always black. The old site variables (--bg, --fg, --accent …) are kept as aliases of the
    DS tokens, so PageSpec styles, the owner editor and the tools keep working without changes. */
@@ -9,7 +10,7 @@
 @import url("ds/variants.css");
 :root {
   --bg: var(--yv-bg); --fg: var(--yv-text); --mut: var(--yv-text-2); --line: var(--yv-border); --card: var(--yv-surface-1); --field: var(--yv-surface-1);
-  --accent: var(--yv-primary-bg); --accent-fg: var(--yv-primary-fg); --ok: var(--yv-success); --warn: var(--yv-text-2); --bad: var(--yv-danger);
+  --accent: var(--yv-primary-bg); --accent-fg: var(--yv-primary-fg); --ok: var(--yv-success); --warn: var(--yv-warning-mark); --bad: var(--yv-danger);
   --radius: var(--yv-radius); --font: var(--yv-font); --pad: var(--yv-page-pad); --gap: var(--yv-gap);
   color-scheme: dark;
 }
@@ -77,7 +78,8 @@ h3 { font-size: var(--yv-fs-m); font-weight: 600; margin: var(--yv-s5) 0 var(--y
 .badge.warn::before { background: var(--yv-text-2); }
 .c-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--yv-s2); min-height: var(--yv-target); padding: 0 var(--yv-s5); border-radius: var(--yv-radius); text-decoration: none;
   border: 1px solid var(--line); background: var(--card); font-size: var(--yv-fs-s); font-weight: 600; transition: background var(--yv-motion); }
-.c-button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.c-button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent);
+  display: flex; width: 100%; min-height: var(--yv-main-h); font-size: var(--yv-main-fs); border-radius: var(--yv-pill); }
 .c-button.primary:hover { background: var(--yv-primary-hover); border-color: var(--yv-primary-hover); }
 .c-image img { border-radius: var(--radius); width: 100%; }
 .c-footer { color: var(--mut); font-size: var(--yv-fs-xs); padding: var(--yv-s5) 0; border-top: 1px solid var(--line); margin-top: var(--yv-s6); }
@@ -101,7 +103,8 @@ h3 { font-size: var(--yv-fs-m); font-weight: 600; margin: var(--yv-s5) 0 var(--y
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--yv-s2); min-height: var(--yv-target); border-radius: var(--yv-radius); border: 1px solid var(--line);
   background: var(--card); padding: 0 var(--yv-s4); font-size: var(--yv-fs-s); font-weight: 500; text-decoration: none; transition: background var(--yv-motion); }
 .btn:hover { background: var(--yv-surface-2); }
-.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600;
+  display: flex; width: 100%; min-height: var(--yv-main-h); font-size: var(--yv-main-fs); border-radius: var(--yv-pill); }
 .btn.primary:hover { background: var(--yv-primary-hover); border-color: var(--yv-primary-hover); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .tool > .btn:last-child { margin-top: var(--yv-s4); }

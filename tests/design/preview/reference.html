@@ -1,50 +1,39 @@
 <!doctype html>
-<html lang="uk" data-yv-variant="d">
+<html lang="uk">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#000000">
-<title>Орієнтири REFERENCE-001 і preview D — суттєві розбіжності</title>
+<title>Рішення INTEGRATION-001 у дизайні D</title>
 <link rel="stylesheet" href="/s/assets/app.css">
 <style>
-  /* preview-only comparison page (YUVI-DESIGN-REFERENCE-001). Left: what variant D does now. Right: the same DS component with the
-     values measured on the owner's example image. Nothing here changes the site; the values stay editable tokens until approved. */
-  .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: var(--yv-gap); align-items: start; }
-  .cmp > div { border: 1px dashed var(--yv-border); border-radius: var(--yv-radius); padding: var(--yv-s3); min-width: 0; }
-  .cmp .yv-label { display: block; margin-bottom: var(--yv-s2); }
-  .ref-btn { width: 100%; min-height: 48px; border-radius: 999px; font-size: 16px; }
-  .pad-demo { background: var(--yv-surface-1); border-radius: var(--yv-radius); height: 72px; }
+  /* preview-only page (YUVI-DESIGN-INTEGRATION-001): the owner's decisions of 2026-12-08 shown with the real DS components, no page-local sizes. */
 </style>
 </head>
 <body>
 <main class="yv-page yv-stack">
-  <h1 class="yv-title">Орієнтири й preview D</h1>
-  <p class="yv-sub">Порівняння з прикладом стилю D (IMG_3052) на телефоні 440 pt. Показано лише суттєві розбіжності. Це не затвердження D і не нова структура головної.</p>
+  <h1 class="yv-title">Рішення 08.12 у дизайні D</h1>
+  <p class="yv-sub">Рішення власника INTEGRATION-001 застосовано до спільної дизайн-системи. Нижче — ті самі компоненти, якими користуються сторінки.</p>
 
-  <h2 class="yv-label">1. Основна кнопка</h2>
-  <div class="cmp">
-    <div><span class="yv-label">Зараз (D)</span><button class="yv-btn yv-btn--primary">Акаунт</button>
-      <p class="yv-note">Ширина за текстом, висота 44 px, радіус 18, шрифт 14.</p></div>
-    <div><span class="yv-label">Як на орієнтирі</span><button class="yv-btn yv-btn--primary ref-btn">Акаунт</button>
-      <p class="yv-note">На всю ширину, ≈ 48 px, повністю заокруглена, шрифт ≈ 16.</p></div>
-  </div>
+  <h2 class="yv-label">1. Основна дія і допоміжні кнопки</h2>
+  <button class="yv-btn yv-btn--primary" data-ref="main">Створити</button>
+  <div class="yv-row" style="display:flex;gap:var(--yv-s2);flex-wrap:wrap"><button class="yv-btn" data-ref="secondary">Назад</button><button class="yv-btn" data-ref="secondary">Версії</button></div>
+  <p class="yv-note">Основна: біла, на всю ширину, 48 px, текст 16 px, повне заокруглення. Допоміжні: компактні, 44 px, текст 14 px.</p>
 
-  <h2 class="yv-label">2. Поле сторінки (простір по краях)</h2>
-  <div class="cmp">
-    <div><span class="yv-label">Зараз (D): 20 px</span><div style="padding: 0 20px"><div class="pad-demo"></div></div></div>
-    <div><span class="yv-label">Орієнтир: ≈ 40 px</span><div style="padding: 0 40px"><div class="pad-demo"></div></div></div>
-  </div>
-  <p class="yv-note">CTX-0030 називає 20–24 px. Орієнтир вимірювався за кадром 1320 px, вважаючи масштаб 3×; якщо скриншот обрізано, значення може бути меншим.</p>
+  <h2 class="yv-label">2. Поле сторінки</h2>
+  <p class="yv-note">20 px на вузьких телефонах, 24 px від 400 px ширини (рішення: 20–24 px). Ця сторінка використовує те саме поле.</p>
 
-  <details class="yv-more"><summary>Що вже збігається</summary>
-    <ul class="yv-list"><li>Чорний фон, сірий другорядний текст, біла основна кнопка (B/D).</li>
-      <li>Округлені картки: орієнтир ≈ 15–16 px, D 18 px; проміжок між картками ≈ 13 px, D 12 px.</li>
-      <li>Невеликі контурні іконки ≈ 18–20 px (DS 18 px).</li>
-      <li>Нижня панель на телефоні: іконка + підпис, активний пункт білий (виправлено в R3).</li></ul></details>
-  <details class="yv-more"><summary>Свідомо не перенесено</summary>
-    <ul class="yv-list"><li>Картки «Відео / Зображення / Аудіо / Технології» і вкладки «Продукти / Файли» — ці продукти ще не готові.</li>
-      <li>Меню-«гамбургер» у шапці — структура меню не затверджена.</li></ul></details>
+  <h2 class="yv-label">3. Попередження</h2>
+  <span class="yv-status yv-status--warn" data-ref="warn">Потрібна перевірка</span>
+  <p class="yv-note">Нейтральне: білий текст і знак «!», без нового кольору.</p>
+
+  <details class="yv-more"><summary>Як було до рішення</summary>
+    <ul class="yv-list"><li>Основна кнопка D: ширина за текстом, 44 px, радіус 18, шрифт 14.</li>
+      <li>Поле сторінки D: 20 px. Орієнтир IMG_3052 ≈ 40 px (неточно).</li></ul></details>
+  <details class="yv-more"><summary>Свідомо не перенесено з орієнтирів</summary>
+    <ul class="yv-list"><li>Картки й вкладки з макета — структура головної не затверджена; у Workspace використовуються лише реальні розділи.</li>
+      <li>Меню-«гамбургер» — структура меню не затверджена.</li></ul></details>
   <p><a class="yv-link" href="./">← До preview</a></p>
 </main>
 </body>

@@ -16,6 +16,13 @@
   --yv-card-pad: var(--yv-s3);
   --yv-page-pad: var(--yv-s4);
   --yv-gap: var(--yv-s2);
+  /* owner 2026-12-08 (INTEGRATION-001): the screen's main action is a white full-width pill, 48 px high, 16 px text;
+     secondary buttons stay compact (44 px, 14 px). Warnings stay neutral: text colour + symbol, no new colour. */
+  --yv-main-h: 48px;
+  --yv-main-fs: var(--yv-fs-m);
+  --yv-pill: 999px;
+  --yv-warning: var(--yv-text);
+  --yv-warning-mark: var(--yv-text-2);
 }
 
 .yv-icon { width: var(--yv-icon); height: var(--yv-icon); flex: none; fill: none; stroke: currentColor; stroke-width: 1.8;
@@ -34,7 +41,8 @@
   background: var(--yv-surface-1); color: var(--yv-text); font: inherit; font-size: var(--yv-fs-s); font-weight: 500; text-decoration: none;
   cursor: pointer; transition: background var(--yv-motion), border-color var(--yv-motion); -webkit-tap-highlight-color: transparent; }
 .yv-btn:hover { background: var(--yv-surface-2); }
-.yv-btn--primary { background: var(--yv-primary-bg); border-color: var(--yv-primary-bg); color: var(--yv-primary-fg); font-weight: 600; }
+.yv-btn--primary { background: var(--yv-primary-bg); border-color: var(--yv-primary-bg); color: var(--yv-primary-fg); font-weight: 600;
+  width: 100%; min-height: var(--yv-main-h); font-size: var(--yv-main-fs); border-radius: var(--yv-pill); }
 .yv-btn--primary:hover { background: var(--yv-primary-hover); border-color: var(--yv-primary-hover); }
 .yv-btn[disabled] { background: var(--yv-surface-1); border-color: var(--yv-border); color: var(--yv-text-2); font-weight: 500; cursor: not-allowed; }
 .yv-btn--icon { padding: 0; width: var(--yv-target); }
@@ -72,6 +80,7 @@
 .yv-status--ok::before { background: var(--yv-success); }
 .yv-status--fail::before { background: var(--yv-danger); }
 .yv-status--run::before { background: var(--yv-action); }
+.yv-status--warn { color: var(--yv-warning); } .yv-status--warn::before { content: "!"; width: auto; height: auto; background: none; color: var(--yv-warning-mark); font-weight: 700; }
 
 .yv-note { padding: var(--yv-s3); border-radius: var(--yv-radius); border: 1px solid var(--yv-border); color: var(--yv-text-2);
   font-size: var(--yv-fs-s); }

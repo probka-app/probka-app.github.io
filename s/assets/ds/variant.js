@@ -1,4 +1,5 @@
-// YuVi Design System — preview switch for the CANDIDATE variants in variants.css (YUVI-DESIGN-IMPLEMENT-001).
+// YuVi Design System — preview switch for the variants in variants.css (YUVI-DESIGN-IMPLEMENT-001).
+// Since 2026-12-08 D is the default (owner decision, INTEGRATION-001); ?yv=a|b|c only compares, ?yv=d equals the default.
 // Off by default: nothing changes and nothing is shown unless the address has ?yv=a|b|c|d (the private preview links do).
 // R2: it works ONLY on the private preview and local test hosts below. On studio.yuvi.life (production) and any other host
 // ?yv= is ignored and a stored choice is not read, so a link cannot switch the live site to an unapproved variant.

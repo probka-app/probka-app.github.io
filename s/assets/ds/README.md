@@ -1,6 +1,11 @@
 # YuVi Design System on the site (YUVI-DESIGN-IMPLEMENT-001)
 
-Status: **developed and tested locally; PROPOSAL, not approved.** Shades, radii and the white button are open owner decisions.
+Status: **variant D accepted by the owner as the basis for integration (2026-12-08, YUVI-DESIGN-INTEGRATION-001); not merged, not in production.**
+Version and file hashes: `DS_VERSION.json` (`python3 tools/ds_version.py` checks it; `--write` after a DS change).
+
+Owner decisions applied: D is the default; the screen's main action (`.yv-btn--primary`, site `.btn.primary` / `.c-button.primary`) is white,
+full width, 48 px, 16 px text, pill; secondary buttons stay compact (44 px, 14 px); page margin 20 px, 24 px from 400 px wide;
+warnings are neutral (`.yv-status--warn`: white text + «!», tokens `--yv-warning` / `--yv-warning-mark`), no new colour.
 
 One shared system for every YuVi page: this site (`/s/`), the owner cabinet and editor, the micro products (`mp/*`) and Workspace.
 It is the existing UVT Design System v0.1, not a new one.
@@ -10,13 +15,13 @@ It is the existing UVT Design System v0.1, not a new one.
 | `tokens.css` | colours, type, spacing, radius, 44 px target, focus, motion | byte copy of uvt-core `design/yuvi-ds/v0.1/tokens.css` @ a34730d (+1 provenance line), same blob as in PR #26 |
 | `components.css` | buttons, fields, select, segmented choice, card, chip, status, note, disclosure, table, list, tab bar, dialog | uvt-core v0.1 `components.css` @ a34730d + additions marked in the file |
 | `icons.js` | small 24×24 stroke icons (shown at 18–20 px); legacy emoji → icon map | from PR #26 (10 DS v0.1 icons + v0.2 candidates) |
-| `variants.css` | candidate variants A–D for the owner's choice | new, preview only; deleted after the choice |
+| `variants.css` | D as the default; A–C only for comparison in the private preview | new |
 | `variant.js` | `?yv=a|b|c|d` switch + small A/B/C/D bar; off by default | new, preview only; deleted after the choice |
 
 Rules (owner, UVT-CTX-0009): background always black; colours only black, white, gray, blue, green, red; small symbols and icons.
 Blue = links, focus and (in A/C) the one main button; green = success; red = error; a colour always comes with a word.
 
-## Candidate variants (not approved)
+## Variants (D is the default since 2026-12-08; A–C for comparison only)
 | | main button | shape and surfaces |
 |---|---|---|
 | A | blue `#60a5fa`, black text (DS v0.1) | compact: radius 10/6, surfaces `#101010`/`#181818`, border `#292929` |

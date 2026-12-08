@@ -155,9 +155,25 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
   const c7 = await b.newContext({ viewport: { width: 440, height: 956 }, deviceScaleFactor: 2, locale: "uk-UA" }); p = await c7.newPage();
   c7.on("request", r => { const u = new URL(r.url()); if (u.host !== "localhost:8787" && !["data:", "blob:"].includes(u.protocol)) ext.push(r.url()); });
   await p.goto(BASE + "/preview/reference.html"); await p.waitForTimeout(200);
-  const rb = await p.$$eval(".cmp button", bs => bs.map(x => { const r = x.getBoundingClientRect(), c = getComputedStyle(x); return { h: Math.round(r.height), radius: c.borderRadius, bg: c.backgroundColor }; }));
-  P("reference/comparison page renders both button forms from DS components", rb.length === 2 && rb.every(x => x.bg === "rgb(255, 255, 255)" && x.h >= 44), { rb });
-  await p.screenshot({ path: `${OUT}/ref_compare.png`, fullPage: true }); await c7.close();
+  // INTEGRATION-001 (owner 2026-12-08): main action white, full width, 48 px, 16 px, pill; secondary compact; margin 20–24; warning neutral
+  const dec = await p.evaluate(() => {
+    const m = document.querySelector("[data-ref=main]"), r = m.getBoundingClientRect(), c = getComputedStyle(m), main = document.querySelector("main");
+    const cw = main.clientWidth - parseFloat(getComputedStyle(main).paddingLeft) - parseFloat(getComputedStyle(main).paddingRight);
+    const sec = [...document.querySelectorAll("[data-ref=secondary]")].map(x => { const q = x.getBoundingClientRect(), k = getComputedStyle(x); return { h: Math.round(q.height), w: Math.round(q.width), fs: k.fontSize, bg: k.backgroundColor }; });
+    const w = document.querySelector("[data-ref=warn]"), wc = getComputedStyle(w), wm = getComputedStyle(w, "::before");
+    return { main: { h: Math.round(r.height), w: Math.round(r.width), cw: Math.round(cw), fs: c.fontSize, radius: parseFloat(c.borderTopLeftRadius), bg: c.backgroundColor, fg: c.color },
+      sec, pad: getComputedStyle(main).paddingLeft, warn: { color: wc.color, mark: wm.content, markColor: wm.color } };
+  });
+  P("decision/main action: white, full width, 48 px, 16 px, pill", dec.main.bg === "rgb(255, 255, 255)" && dec.main.fg === "rgb(0, 0, 0)" && dec.main.h === 48 && Math.abs(dec.main.w - dec.main.cw) <= 1 && dec.main.fs === "16px" && dec.main.radius >= 24, dec.main);
+  P("decision/secondary buttons compact (44 px, 14 px, not full width)", dec.sec.length === 2 && dec.sec.every(x => x.h === 44 && x.fs === "14px" && x.w < dec.main.w / 2), { sec: dec.sec });
+  P("decision/page margin 24 px at 440 px wide", dec.pad === "24px", { pad: dec.pad });
+  P("decision/warning neutral: white text, «!» mark, no new colour", dec.warn.color === "rgb(255, 255, 255)" && /!/.test(dec.warn.mark) && dec.warn.markColor === "rgb(163, 163, 163)", dec.warn);
+  await p.screenshot({ path: `${OUT}/decision_440.png`, fullPage: true }); await c7.close();
+  const c8 = await b.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, locale: "uk-UA" }); p = await c8.newPage();
+  await p.goto(BASE + "/preview/reference.html"); await p.waitForTimeout(200);
+  const pad375 = await p.evaluate(() => getComputedStyle(document.querySelector("main")).paddingLeft);
+  P("decision/page margin 20 px on a 375 px phone", pad375 === "20px", { pad375 });
+  await p.screenshot({ path: `${OUT}/decision_375.png`, fullPage: true }); await c8.close();
 
   P("no external requests (R3)", ext.length === 0, { ext });
   fs.writeFileSync(`${OUT}/e2e_r3.jsonl`, log.map(x => JSON.stringify(x)).join("\n") + "\n");

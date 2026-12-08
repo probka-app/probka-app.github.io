@@ -17,13 +17,14 @@
 //   main action      : #60a5fa (blue) or #ffffff (white, variants B/D) — button background / accent token only
 //   on main action   : #000000 text on a blue or white button
 //   status           : #4ade80 green, #f87171 red — set by the site's own status components, not by page styles
-//   warning          : no colour in DS v0.1 — neutral text with a symbol (owner decision pending; no new colour added)
+//   warning          : neutral text with a symbol, no colour (owner decision 2026-12-08, INTEGRATION-001: no new colour)
 export const SURFACES = ["#000000", "#101010", "#141414", "#181818", "#1f1f1f"];
 export const TEXT = ["#ffffff", "#a3a3a3"];
 export const ACTION = ["#60a5fa", "#ffffff"];
 export const PALETTE = [...new Set([...SURFACES, "#292929", "#333333", ...TEXT, "#767676", ...ACTION, "#4ade80", "#f87171"])];
 export const MIN_TEXT = 4.5, MIN_FONT = 12, TARGET = 44;
-// CSS defaults per candidate variant (s/assets/ds/tokens.css + variants.css + app.css): what a component shows when nothing is set
+// CSS defaults per variant (s/assets/ds/tokens.css + variants.css + app.css): what a component shows when nothing is set.
+// D is the default since the owner's decision of 2026-12-08; A–C remain for comparison in the private preview.
 export const VARIANTS = {
   a: { card: "#101010", primaryBg: "#60a5fa", primaryFg: "#000000" },
   b: { card: "#101010", primaryBg: "#ffffff", primaryFg: "#000000" },
@@ -32,7 +33,7 @@ export const VARIANTS = {
 };
 const ROOT = { bg: "#000000", fg: "#ffffff", mut: "#a3a3a3" };
 // default font size in px of each text part (app.css); heading/hero titles use clamp(), the smallest value is taken
-const FONT = { heading: 20, text: 14, button: 14, footer: 12, hero: 24, card: 14, tool: 16 };
+const FONT = { heading: 20, text: 14, button: 14, mainButton: 16, footer: 12, hero: 24, card: 14, tool: 16 };
 // only these types render their children (core.js renderComponent); children stored under any other type are never shown
 export const RENDERS_CHILDREN = ["hero", "section", "grid"];
 const kids = c => RENDERS_CHILDREN.includes(c?.type) ? c.children : null;
@@ -100,8 +101,8 @@ const fixOp = (src, c, key, value) => src === "el" ? { op: "style", id: c.id, ke
   : { op: "typeStyle", type: c.type, key, value, ...(src === "global" ? { global: true } : {}) };
 
 // every text part of every component with its effective colour, background and size, for one variant
-export function effective(spec, global = null, variant = "a") {
-  const V = VARIANTS[variant] || VARIANTS.a;
+export function effective(spec, global = null, variant = "d") {
+  const V = VARIANTS[variant] || VARIANTS.d;
   const tok = { ...(global?.tokens || {}), ...(spec?.tokens || {}) };
   const rootBg = HEX.test(tok.bg || "") ? norm(tok.bg) : ROOT.bg, rootFg = HEX.test(tok.fg || "") ? norm(tok.fg) : ROOT.fg;
   const primaryBg = HEX.test(tok.accent || "") ? norm(tok.accent) : V.primaryBg;
@@ -121,7 +122,7 @@ export function effective(spec, global = null, variant = "a") {
       case "heading": add("text", inheritsColor, FONT.heading); break;
       case "text": add("text", own || { value: ROOT.mut, src: "css" }, FONT.text); break;
       case "footer": add("text", own || { value: ROOT.mut, src: "css" }, FONT.footer); break;
-      case "button": add("label", own || (primary ? { value: V.primaryFg, src: "css" } : inheritsColor), FONT.button); break;
+      case "button": add("label", own || (primary ? { value: V.primaryFg, src: "css" } : inheritsColor), primary ? FONT.mainButton : FONT.button); break;
       case "hero": add("title", inheritsColor, FONT.hero); add("subtitle", { value: ROOT.mut, src: "css" }, 16); break;
       case "card": add("title", inheritsColor, 16); add("text", { value: ROOT.mut, src: "css" }, 14); break;
       case "tool": add("content", inheritsColor, FONT.tool); break;          // the tool UI inherits colour and size from its box
