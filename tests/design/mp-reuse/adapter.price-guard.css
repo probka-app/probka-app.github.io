@@ -5,7 +5,7 @@
   --bg: var(--yv-bg); --card: var(--yv-surface-1); --line: var(--yv-border); --text: var(--yv-text); --muted: var(--yv-text-2);
   --accent: var(--yv-primary-bg); --info: var(--yv-action);
   --up: var(--yv-danger); --down: var(--yv-success); --bad: var(--yv-danger);
-  --warn: var(--yv-text);   /* GAP: DS v0.1 has no warning colour; warnings use white text + a warning mark until the owner decides */
+  --warn: var(--yv-warning); /* owner 2026-12-08: warnings neutral (white text + mark), no new colour */
 }
 body { font-family: var(--yv-font); }
 .wrap { padding-left: var(--yv-page-pad); padding-right: var(--yv-page-pad); }
@@ -15,7 +15,8 @@ body { font-family: var(--yv-font); }
 .file span { background: var(--yv-surface-2); border-color: var(--yv-control-line); border-radius: var(--yv-radius); min-height: var(--yv-target); }
 textarea, select, input[type=number] { background: var(--yv-surface-1); border-color: var(--yv-control-line); }
 textarea::placeholder { color: var(--yv-text-2); opacity: 1; }
-button.primary { background: var(--yv-primary-bg); color: var(--yv-primary-fg); border-radius: var(--yv-radius); min-height: var(--yv-target); }
+button.primary { background: var(--yv-primary-bg); color: var(--yv-primary-fg); border-radius: var(--yv-pill); min-height: var(--yv-main-h);
+  font-size: var(--yv-main-fs); width: 100%; } /* owner 2026-12-08: main action white, full width, 48 px, 16 px, pill */
 button.primary:hover:not(:disabled) { background: var(--yv-primary-hover); }
 button.ghost { border-color: var(--yv-border); border-radius: var(--yv-radius); min-height: var(--yv-target); background: var(--yv-surface-2); }
 button.link { color: var(--yv-action); min-height: var(--yv-target); }
