@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { checkSpec, contrast, PALETTE } from "../../s/assets/ds/conformance.js";
+import { checkSpec, contrast, PALETTE, VARIANTS } from "../../s/assets/ds/conformance.js";
 
 const specs = readdirSync(new URL("../../s/specs/", import.meta.url)).filter(f => f.endsWith(".json"));
 
@@ -49,7 +49,7 @@ test("every suggested fix is itself conformant", () => {
   assert.deepEqual(checkSpec(fixed), []);
 });
 
-test("palette text pairs: text tokens >= 4.5:1 on every surface of variants A-D; #767676 is not a text colour", () => {
+test("palette text pairs: text tokens >= 4.5:1 on every surface of Design System D; #767676 is not a text colour", () => {
   for (const t of ["#ffffff", "#a3a3a3"]) for (const s of ["#000000", "#101010", "#141414", "#181818", "#1f1f1f"]) assert.ok(contrast(t, s) >= 4.5, t + " on " + s);
   assert.ok(contrast("#767676", "#101010") < 4.5);
   assert.ok(PALETTE.includes("#767676"));
@@ -98,10 +98,11 @@ test("inheritance: a container's text colour reaches its heading and button; fix
   assert.deepEqual(fixAll(spec).left, []);
 });
 
-test("variants: the same declaration is checked in A-D (blue and white main button)", () => {
+test("only Design System D: white text on the white D main button is refused (no A-C candidates checked any more)", () => {
+  assert.deepEqual(Object.keys(VARIANTS), ["d"]);
   const r = checkSpec({ components: [{ id: "p", type: "button", props: { variant: "primary", href: "#" }, style: { color: "#ffffff" } }] });
   const c = r.filter(x => x.key === "contrast");
-  assert.equal(c.length, 1); assert.match(c[0].value, /variant A, B, C, D/, "white on blue 2.5:1 (A/C), white on white 1:1 (B/D)");
+  assert.equal(c.length, 1); assert.match(c[0].value, /#ffffff on #ffffff = 1\.00:1 \(design D\)/, "white on white 1:1 (D)");
   assert.equal(c[0].fix.value, "#000000");
 });
 

@@ -5,13 +5,14 @@
    Contrast rule (R2): --yv-text-3 (#767676) is never used for text, only for non-text marks (dots, control edges, 3:1 rule):
    on cards it falls to 4.06-4.19:1. Labels, placeholders and footers use --yv-text-2 (>= 6.5:1 on every surface).
    Every interactive element, including segmented labels, is at least 44 x 44 px.
-   Semantic roles added here so a variant can change them in one place:
-     --yv-primary-bg / --yv-primary-fg  the one main button per screen (DS v0.1: blue with black text)
+   Semantic roles added here so the design can change them in one place:
+     --yv-primary-bg / --yv-primary-fg  the one main button per screen (Design System D: white with black text, owner 2026-12-08;
+                                        the default here too, so a page without variants.css never falls back to the old blue button)
      --yv-control-line                  edges of inputs and controls (needs >= 3:1, WCAG 1.4.11) */
 :root {
-  --yv-primary-bg: var(--yv-action);
-  --yv-primary-fg: var(--yv-on-action);
-  --yv-primary-hover: #7cb5fb;
+  --yv-primary-bg: #ffffff;
+  --yv-primary-fg: #000000;
+  --yv-primary-hover: #e6e6e6;
   --yv-control-line: var(--yv-text-3);
   --yv-card-pad: var(--yv-s3);
   --yv-page-pad: var(--yv-s4);

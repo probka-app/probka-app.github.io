@@ -1,10 +1,10 @@
 {
   "name": "YuVi Design System",
-  "version": "0.2.0-d.1",
-  "status": "candidate; variant D accepted by the owner as the basis for integration (2026-12-08, YUVI-DESIGN-INTEGRATION-001); not merged, not in production",
+  "version": "0.2.0-d.2",
+  "status": "Design System D accepted by the owner as the basis for integration (2026-12-08, YUVI-DESIGN-INTEGRATION-001); the only design: candidates A-C and the preview switch removed (2026-12-11); not merged, not in production",
   "base": "uvt-core design/yuvi-ds/v0.1 @ a34730d",
   "decisions": [
-    "D default (white main action, soft shape)",
+    "D only (white main action, soft shape); A-C removed",
     "main action: full width, 48 px, 16 px text, pill",
     "secondary buttons compact (44 px, 14 px)",
     "page margin 20-24 px",
@@ -12,8 +12,8 @@
   ],
   "files": {
     "tokens.css": "e42172108069f0c65cfbfbecfc60d26d09c8deed9c1266c5c7a380755ba90ae0",
-    "components.css": "b55eee6ed55c11737efc953fbf13a9b499dfc8e29854369ef10bfe10b2de74d1",
-    "variants.css": "0b43cd560262849ab5dfcdc7feec3ed151f3af255136c66fe96e09f03533fc65",
+    "components.css": "4a786bd9a7f4a5b5bfe2d5b37c5f4e6986a40695b54a05f13de037960638981e",
+    "variants.css": "198e10b95178c724f264202d8f186ddfd40f1faa5404f9ad80acb8facc7e0d95",
     "icons.js": "ac59cf889904ae4a149b4b2ef371afd9049f2fe5de56e2d751235f983734e229"
   }
 }

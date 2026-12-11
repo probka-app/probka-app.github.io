@@ -10,7 +10,7 @@ const ownerInit = seed => `sessionStorage.setItem("pv.mode", JSON.stringify("own
   const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, locale: "uk-UA" }); watch(ctx); await ctx.addInitScript(ownerInit(null));
   const pg = await ctx.newPage(); const errs = []; pg.on("pageerror", e => errs.push(e.message));
   let dialogs = []; pg.on("dialog", d => { dialogs.push(d.message()); d.accept("R2 e2e"); });
-  await pg.goto(`${BASE}/s/?yv=d`); await pg.waitForSelector(".ed-fab"); await pg.click(".ed-fab"); await pg.waitForSelector(".ed-bar");
+  await pg.goto(`${BASE}/s/`); await pg.waitForSelector(".ed-fab"); await pg.click(".ed-fab"); await pg.waitForSelector(".ed-bar");
   P("editor/opens for synthetic owner", true, {});
   const bg = () => pg.$eval('[data-cid="hero-account"]', e => getComputedStyle(e).backgroundColor);
   const bg0 = await bg();
@@ -70,25 +70,25 @@ const ownerInit = seed => `sessionStorage.setItem("pv.mode", JSON.stringify("own
   // ---------- B. old private settings with off-palette colours: shown as conflicts, never changed by loading
   const legacy = { "uvt.global": { tokens: { accent: "#f2c94c", bg: "#0b0b14", fg: "#f5f5f5" }, typeStyles: { heading: { color: "#f2c94c" } } } };
   const c2 = await b.newContext({ viewport: { width: 1280, height: 900 }, locale: "uk-UA" }); watch(c2); await c2.addInitScript(ownerInit(legacy));
-  const p2 = await c2.newPage(); await p2.goto(`${BASE}/s/?yv=d`); await p2.waitForSelector(".ed-fab"); await p2.click(".ed-fab"); await p2.waitForSelector("[data-conformance]");
+  const p2 = await c2.newPage(); await p2.goto(`${BASE}/s/`); await p2.waitForSelector(".ed-fab"); await p2.click(".ed-fab"); await p2.waitForSelector("[data-conformance]");
   const n2 = +(await p2.getAttribute("[data-conformance]", "data-conformance"));
   const kv2 = await p2.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv"))["uvt.global"]);
   const w2 = (await p2.evaluate(() => window.__calls)).filter(x => x === "rpc:owner_kv_set").length;
   P("legacy/old settings reported, not migrated or deleted", n2 >= 3 && JSON.stringify(kv2) === JSON.stringify(legacy["uvt.global"]) && w2 === 0, { conflicts: n2, writes: w2, list: await p2.locator(".ed-conf li").allInnerTexts() });
   await p2.screenshot({ path: `${OUT}/editor_legacy_conflicts.png` });
-  // ---------- C. production guard: ?yv= ignored on studio.yuvi.life, works on the private preview host
+  // ---------- C. only Design System D (owner 2026-12-11): an old ?yv= link or a stored old choice changes nothing on any host,
+  // there is no variant bar, and the main action is the white D button
   const c3 = await b.newContext({ locale: "uk-UA" });
   const OK = /^https:\/\/(studio\.yuvi\.life|design-r2\.yuvi-studio-preview\.pages\.dev)\//;
   await c3.route("**/*", async rt => { const u = new URL(rt.request().url()); if (!OK.test(u.href)) return rt.abort();
     const res = await fetch(BASE + u.pathname); rt.fulfill({ status: res.status, headers: { "content-type": res.headers.get("content-type") || "text/html" }, body: Buffer.from(await res.arrayBuffer()) }); });
   const p3 = await c3.newPage();
-  for (const [host, expect] of [["studio.yuvi.life", null], ["design-r2.yuvi-studio-preview.pages.dev", "b"]]) {
-    await p3.goto(`https://${host}/s/?yv=b`); await p3.waitForTimeout(400);
-    const v = await p3.evaluate(() => [document.documentElement.dataset.yvVariant ?? null, !!document.querySelector(".yv-vbar"), sessionStorage.getItem("yv.variant")]);
-    P(`guard/${host} ?yv=b -> ${expect ?? "ignored"}`, v[0] === expect && v[1] === !!expect, { variant: v[0], bar: v[1], stored: v[2] });
+  for (const host of ["studio.yuvi.life", "design-r2.yuvi-studio-preview.pages.dev"]) for (const q of ["?yv=a", "?yv=b", "?yv=c"]) {
+    await p3.goto(`https://${host}/s/`); await p3.evaluate(() => sessionStorage.setItem("yv.variant", "c"));
+    await p3.goto(`https://${host}/s/${q}`); await p3.waitForTimeout(300);
+    const v = await p3.evaluate(() => [document.documentElement.dataset.yvVariant ?? null, !!document.querySelector(".yv-vbar"), getComputedStyle(document.documentElement).getPropertyValue("--yv-primary-bg").trim()]);
+    P(`only D/${host} ${q} + stored old choice -> D`, v[0] === null && v[1] === false && v[2] === "#ffffff", { variant: v[0], bar: v[1], primary: v[2] });
   }
-  await p3.goto(`https://studio.yuvi.life/s/`); await p3.evaluate(() => sessionStorage.setItem("yv.variant", "c")); await p3.reload(); await p3.waitForTimeout(300);
-  P("guard/studio.yuvi.life ignores a stored choice", (await p3.evaluate(() => document.documentElement.dataset.yvVariant ?? null)) === null, {});
   P("no external requests (editor + legacy)", ext.length === 0, { ext });
   fs.writeFileSync(`${OUT}/e2e_editor.jsonl`, log.map(x => JSON.stringify(x)).join("\n") + "\n");
   console.log(`\n${log.filter(x => x.ok).length}/${log.length} passed`); await b.close();

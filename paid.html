@@ -1,8 +1,11 @@
 <!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Оплату прийнято</title>
-<style>:root{--bg:#fff;--t:#141413;--m:#5c5b56}@media (prefers-color-scheme:dark){:root{--bg:#171715;--t:#f3f2ed;--m:#aeaca4}}
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--t);font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:16px}
-svg{width:84px;height:84px}circle{fill:#d7f0cb;stroke:#2f8a1f;stroke-width:5}path{fill:none;stroke:#2f8a1f;stroke-width:9;stroke-linecap:round;stroke-linejoin:round}
-p{color:var(--m)}a{color:var(--t)}</style></head><body><div>
+<meta name="theme-color" content="#000000">
+<style>/* YuVi Design System D (owner 2026-12-08, INTEGRATION-001): black background, white text, green only as a status mark. Visual only: the script below is unchanged. */
+:root{--bg:#000000;--t:#ffffff;--m:#a3a3a3;--ok:#4ade80;color-scheme:dark}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--t);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:16px;line-height:1.45;text-align:center;padding:20px}
+svg{width:56px;height:56px}circle{fill:none;stroke:var(--ok);stroke-width:5}path{fill:none;stroke:var(--ok);stroke-width:9;stroke-linecap:round;stroke-linejoin:round}
+h2{font-size:20px;font-weight:600;margin:16px 0 8px}p{color:var(--m);font-size:14px;margin:0 0 12px}
+a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border:1px solid #333333;border-radius:12px;color:var(--t);text-decoration:none;font-size:14px}</style></head><body><div>
 <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52"/><path d="M36 62 L54 80 L86 42"/></svg>
 <h2>Оплату прийнято</h2><p>Зараз оновимо твій кабінет…</p><p><a href="./" target="_top">Повернутися на сайт</a></p></div>
 <script>try{ if(window.top!==window) window.top.postMessage({probka:"paid"},"*"); else setTimeout(()=>location.replace("./?paid=1"),1500); }catch(e){}</script>

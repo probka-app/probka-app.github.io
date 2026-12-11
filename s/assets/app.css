@@ -1,8 +1,8 @@
 /* YuVi Studio (clean) — one stylesheet for site and editor (YUVI-DESIGN-IMPLEMENT-001).
    Everything visual comes from the shared YuVi Design System: ds/tokens.css (DS v0.1, PROPOSAL, byte copy from uvt-core a34730d)
-   and ds/components.css. ds/variants.css makes variant D the default (owner decision 2026-12-08, INTEGRATION-001);
-   A–C remain switchable in the private preview only (?yv=).
-   Palette of UVT-CTX-0009 only: black background, white, gray, blue (main action, links, focus), green (success), red (error).
+   and ds/components.css. ds/variants.css holds YuVi Design System D, the only design (owner decision 2026-12-08, INTEGRATION-001);
+   the unapproved candidates A–C and their preview switch were removed 2026-12-11 (Git history only).
+   Palette of UVT-CTX-0009 only: black background, white, gray, blue (links, focus), green (success), red (error).
    No light theme: the background is always black. The old site variables (--bg, --fg, --accent …) are kept as aliases of the
    DS tokens, so PageSpec styles, the owner editor and the tools keep working without changes. */
 @import url("ds/tokens.css");
@@ -46,16 +46,8 @@ h3 { font-size: var(--yv-fs-m); font-weight: 600; margin: var(--yv-s5) 0 var(--y
 .tabbar a[aria-current="page"] { color: var(--fg); font-weight: 600; }
 /* R3: this rule must come AFTER the base .tabbar rule. Before, it came first and lost, so on phones the top links were hidden and the
    tab bar never appeared (no navigation at all below 720 px). main keeps 80 px + safe area at the bottom, so the end of a page
-   can always scroll above the bar; the preview-only variant bar sits above it. */
+   can always scroll above the bar. */
 @media (max-width: 720px) { .top nav { display: none; } .tabbar { display: flex; } }
-
-/* preview-only variant switch (ds/variant.js); absent unless ?yv= is used */
-.yv-vbar { position: fixed; z-index: 70; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 2px;
-  padding: 2px; background: var(--yv-surface-2); border: 1px solid var(--yv-control-line); border-radius: 999px; box-shadow: 0 6px 24px rgba(0,0,0,.6); font-size: var(--yv-fs-xs); color: var(--mut); white-space: nowrap; }
-.yv-vbar button { min-width: var(--yv-target); min-height: var(--yv-target); border-radius: 999px; border: 0; background: transparent; color: var(--mut); font-weight: 600; font-size: var(--yv-fs-s); }
-.yv-vbar button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
-.yv-vbar span { padding: 0 8px 0 2px; }
-@media (max-width: 720px) { .yv-vbar span { display: none; } .yv-vbar { bottom: calc(68px + env(safe-area-inset-bottom)); } }   /* above the phone tab bar */
 
 /* PageSpec components */
 .c-section { padding: var(--yv-s4) 0; }
@@ -155,7 +147,6 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
 @media (min-width: 721px) { .ed-fab { bottom: 20px; } }
 /* while editing, the bottom panel covers the lower screen: the Done button moves to the top so it can always be reached */
 .ed-on .ed-fab { z-index: 55; bottom: auto; top: calc(60px + env(safe-area-inset-top)); }
-.ed-on .yv-vbar { display: none; }                                                     /* preview-only bar: hidden while editing so it never covers the page or the panel */
 .ed-bar.hidden { display: none; }
 .ed-on [data-hidden="1"] { opacity: .35; }
 .ed-on .c-tool > * { pointer-events: none; }

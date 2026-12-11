@@ -1,10 +1,8 @@
-/* YuVi Design System — variants (YUVI-DESIGN-IMPLEMENT-001; INTEGRATION-001).
-   Owner decision 2026-12-08 (YUVI-DESIGN-INTEGRATION-001): variant D is the visual basis for further integration.
-   So D is now the DEFAULT here (no attribute needed): white main button, soft shape (radius 18/12, surfaces #141414/#1f1f1f),
-   page margin 20–24 px, gap 12 px. Decision is for integration; merge/production still need separate approval.
-   A, B, C stay available ONLY in the private preview (?yv=a|b|c via variant.js) so the owner can still compare and edit:
-     A = DS v0.1 as written (blue button, compact) · B = white button, compact · C = blue button, soft.
-   Blue stays the colour of links and focus in every variant; green/red stay status only; the background is always black. */
+/* YuVi Design System D — the only design of the site (YUVI-DESIGN-INTEGRATION-001; owner, 2026-12-08 21:33Z, verbatim:
+   «Приймаю варіант D як візуальну основу подальшої інтеграції»). White main button, soft shape (radius 18/12, surfaces #141414/#1f1f1f),
+   page margin 20–24 px, gap 12 px. The unapproved candidates A, B, C and their preview switch were removed (owner, 2026-12-11:
+   «Повністю прибери старий непогоджений дизайн … не допускай повторного використання»); they remain only in the Git history.
+   Blue is the colour of links and focus; green/red are status only; the background is always black. */
 :root {
   --yv-primary-bg: #ffffff;
   --yv-primary-fg: #000000;
@@ -19,19 +17,3 @@
   --yv-gap: 12px;           /* CTX-0030: 12-16 px between choice cards */
 }
 @media (min-width: 400px) { :root { --yv-page-pad: 24px; } }
-/* compact shape (A, B): DS v0.1 surfaces and radii */
-:root[data-yv-variant="a"], :root[data-yv-variant="b"] {
-  --yv-surface-1: #101010;
-  --yv-surface-2: #181818;
-  --yv-border: #292929;
-  --yv-radius: 10px;
-  --yv-radius-s: 6px;
-  --yv-card-pad: var(--yv-s3);
-  --yv-gap: var(--yv-s2);
-}
-/* blue main button (A, C): DS v0.1 */
-:root[data-yv-variant="a"], :root[data-yv-variant="c"] {
-  --yv-primary-bg: #60a5fa;
-  --yv-primary-fg: #000000;
-  --yv-primary-hover: #7cb5fb;
-}

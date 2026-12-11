@@ -5,8 +5,8 @@ Runs against the synthetic preview build (no Supabase, no external hosts). Nothi
 ```
 tests/design/build_preview.sh <commit> /tmp/pv          # builds /tmp/pv/site + zip
 node tests/design/e2e/serve.cjs /tmp/pv/site 8787 &       # applies the _headers CSP
-OUT=/tmp/out node tests/design/e2e/e2e_ui.cjs             # components A-D x 3 surfaces, choice flow, start page
-OUT=/tmp/out node tests/design/e2e/e2e_editor.cjs         # editor, design check, legacy settings, production guard
+OUT=/tmp/out node tests/design/e2e/e2e_ui.cjs             # components (Design System D) x 3 surfaces, choice flow, start page
+OUT=/tmp/out node tests/design/e2e/e2e_editor.cjs         # editor, design check, legacy settings, only-D guard
 OUT=/tmp/out node tests/design/e2e/e2e_nav.cjs            # NAVIGATION-001: one level per screen on 6 phone sizes, back, home, history, drafts, scheme, a11y
 ```
 

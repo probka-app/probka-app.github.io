@@ -21,10 +21,10 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
   const edit = async p => { await p.click(".ed-fab"); await p.waitForSelector("[data-conformance]"); };
   const nconf = async p => +(await p.getAttribute("[data-conformance]", "data-conformance"));
 
-  // ---------- 1. audit counterexamples: model conflicts agree with what the page really shows, in every variant
-  for (const [name, spec] of Object.entries(CASES)) for (const v of ["a", "b", "c", "d"]) {
+  // ---------- 1. audit counterexamples: model conflicts agree with what the page really shows, in Design System D
+  for (const [name, spec] of Object.entries(CASES)) for (const v of ["d"]) {
     const c = await mk({ "uvt.page.home": { versions: [], approved: null, draft: spec } });
-    const p = await open(c, `/s/?yv=${v}`); await edit(p);
+    const p = await open(c, "/s/"); await edit(p);
     const m = await p.evaluate(() => { const e = document.querySelector('[data-cid="hero-account"]'); const cs = getComputedStyle(e), r = e.getBoundingClientRect();
       const rgb = x => x.match(/[\d.]+/g).slice(0, 3).map(Number); const L = a => { const f = q => { q /= 255; return q <= 0.03928 ? q / 12.92 : ((q + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(a[0]) + 0.7152 * f(a[1]) + 0.0722 * f(a[2]); };
       const a = L(rgb(cs.color)), bb = L(rgb(cs.backgroundColor)); return { ratio: +((Math.max(a, bb) + .05) / (Math.min(a, bb) + .05)).toFixed(2), h: Math.round(r.height), fs: cs.fontSize }; });
@@ -37,7 +37,7 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
     const after = await p.evaluate(() => { const e = document.querySelector('[data-cid="hero-account"]'); const cs = getComputedStyle(e); return { color: cs.color, bg: cs.backgroundColor, h: Math.round(e.getBoundingClientRect().height), hidden: e.dataset.hidden || null }; });
     const n2 = await nconf(p);
     P(`check/${name}/${v}: approval refused, then «Виправити все» clears it`, refused && n2 === 0, { after });
-    if (v === "a") await p.screenshot({ path: `${OUT}/r3_${name}_fixed.png` });
+    if (v === "d") await p.screenshot({ path: `${OUT}/r3_${name}_fixed.png` });
     await c.close();
   }
 
@@ -107,20 +107,20 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
 
   // ---------- 4. phone: tab bar shown (was hidden by CSS order), nothing ends under it, nothing overlaps it
   const c4 = await mk(null, { width: 390, height: 664 });
-  for (const path of ["/s/?yv=d", "/s/account/?yv=d", "/s/owner/?yv=d"]) {
+  for (const path of ["/s/", "/s/account/", "/s/owner/"]) {
     p = await open(c4, path); await p.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await p.waitForTimeout(150);
     const r = await p.evaluate(() => { const t = document.querySelector(".tabbar"), tr = t.getBoundingClientRect(); const box = s => document.querySelector(s)?.getBoundingClientRect();
       const last = [...document.querySelectorAll("#page [data-cid]")].pop().getBoundingClientRect(); const ov = (a, b) => a && b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
       return { shown: getComputedStyle(t).display !== "none", links: t.querySelectorAll("a").length, linkH: Math.min(...[...t.querySelectorAll("a")].map(a => a.getBoundingClientRect().height)),
         lastAbove: last.bottom <= tr.top + 0.5, fabOverlap: !!ov(box(".ed-fab"), tr), vbarOverlap: !!ov(box(".yv-vbar"), tr) }; });
     P(`phone${path}: tab bar shown, content ends above it, no overlap`, r.shown && r.links >= 2 && r.linkH >= 44 && r.lastAbove && !r.fabOverlap && !r.vbarOverlap, r);
-    if (path === "/s/?yv=d") await p.screenshot({ path: `${OUT}/r3_phone_tabbar.png` });
+    if (path === "/s/") await p.screenshot({ path: `${OUT}/r3_phone_tabbar.png` });
     await p.close();
   }
   await c4.close();
 
   // ---------- 5. choices in batches of 2/4 (never 8 at once), with a way back
-  const c5 = await b.newContext({ viewport: { width: 390, height: 844 }, locale: "uk-UA" }); p = await c5.newPage(); await p.goto(BASE + "/preview/choice.html?yv=d");
+  const c5 = await b.newContext({ viewport: { width: 390, height: 844 }, locale: "uk-UA" }); p = await c5.newPage(); await p.goto(BASE + "/preview/choice.html");
   const cards = () => p.locator(".pv-card").count();
   await p.click(".pv-card >> nth=1"); const n0 = await cards();
   await p.click("text=Ще варіанти"); const n1 = await cards(), note = await p.locator("[data-picked-elsewhere]").count(), batch = await p.getAttribute("[data-batch]", "data-batch");
@@ -134,7 +134,7 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
   // ---------- 6. (REFERENCE-001 round) page draft only in the editor; approval works on a held snapshot; reference page
   const draftHome = withBtn({ background: "#181818", color: "#ffffff" });
   const c6 = await mk({ "uvt.page.home": { versions: [], approved: null, draft: draftHome } });
-  p = await open(c6, "/s/?yv=d"); await p.waitForTimeout(200);
+  p = await open(c6, "/s/"); await p.waitForTimeout(200);
   const bgBtn = () => p.$eval('[data-cid="hero-account"]', e => getComputedStyle(e).backgroundColor);
   const outside = await bgBtn(), fab = await p.locator(".ed-fab").innerText();
   await edit(p); const inside = await bgBtn();
