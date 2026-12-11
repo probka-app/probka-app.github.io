@@ -1,6 +1,9 @@
 // YuVi Studio (clean) — core: config, i18n, auth, PageSpec renderer, shell.
 // One renderer is used by the public site and by the owner's design editor.
 export const BASE = new URL("../", import.meta.url).pathname;           // "/s/"
+// LEGACY-REMOVE-001: the release stamp (?v=…) of this file. Every asset URL carries the same stamp (tools/release.py), dynamic
+// imports below too, so a browser can never combine new pages with cached files of an earlier design.
+export const REL = new URL(import.meta.url).search;
 export const CFG = {
   url: "https://zgkrtlpgozqjrmxbksld.supabase.co",
   key: "sb_publishable_LN1adXgbzo154fccPDcMpA_f5L9-rlm",                 // public (publishable) key, same as the current site
@@ -9,6 +12,12 @@ export const CFG = {
 const SESSION_KEY = "sb-zgkrtlpgozqjrmxbksld-auth-token";               // shared with the current site (same origin)
 
 // ---------- small utils
+import { iconSvg, EMOJI } from "./ds/icons.js?v=6fc83677bf";
+import { PALETTE, ACTION, TEXT } from "./ds/conformance.js?v=6fc83677bf";
+// YuVi DS icon as an element (fixed SVG strings from ds/icons.js only; never user text)
+export function icon(name) { const s = document.createElement("span"); s.innerHTML = iconSvg(name); return s.firstChild; }
+// a card icon from content: a known legacy emoji becomes the matching small DS icon, anything else stays short text
+export function glyph(v) { const s = String(v ?? ""); return Object.hasOwn(EMOJI, s) ? icon(s) : s.slice(0, 4); }
 export const $ = (s, r = document) => r.querySelector(s);
 export function h(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -147,10 +156,16 @@ export function validStyle(k, v) {
   return r.includes(v);
 }
 export function safeHref(u) { return typeof u === "string" && !/^\/[\/\\]/.test(u) && (/^(\/|\.\/|\.\.\/|#)/.test(u) || /^https:\/\//.test(u)) ? u : "#"; }   // no protocol-relative //host
-function applyStyle(el, st = {}, typeSt = {}) {
+// LEGACY-REMOVE-001: outside the owner's editor only Design System D colours are ever painted. A stored page or global design
+// from before the design check (old accent, light background …) is left untouched in the data but cannot show an old design:
+// an off-palette colour falls back to the D default. Inside the editor the draft is shown as edited (D-06), and approval is
+// refused while it has conflicts (ds/conformance.js).
+const inD = v => PALETTE.includes(String(v).toLowerCase());
+function applyStyle(el, st = {}, typeSt = {}, editing = false) {
   const s = { ...typeSt, ...st };
   for (const [k, v] of Object.entries(s)) {
     if (!validStyle(k, v)) continue;
+    if (!editing && STYLE_KEYS[k] === "color" && !inD(v)) continue;
     if (k === "color") el.style.color = v;
     else if (k === "background") el.style.background = v;
     else if (k === "fontSize") el.style.fontSize = v + "px";
@@ -168,12 +183,13 @@ function applyStyle(el, st = {}, typeSt = {}) {
     else if (k === "hidden" && v) el.dataset.hidden = "1";
   }
 }
-export function applyTokens(tokens = {}) {
+export function applyTokens(tokens = {}, editing = false) {
   const r = document.documentElement.style;
   for (const k of ["--accent", "--bg", "--fg", "--radius", "--font"]) r.removeProperty(k);
-  if (/^#[0-9a-f]{6}$/i.test(tokens.accent || "")) r.setProperty("--accent", tokens.accent);
-  if (/^#[0-9a-f]{6}$/i.test(tokens.bg || "")) r.setProperty("--bg", tokens.bg);
-  if (/^#[0-9a-f]{6}$/i.test(tokens.fg || "")) r.setProperty("--fg", tokens.fg);
+  const ok = (v, list) => /^#[0-9a-f]{6}$/i.test(v || "") && (editing || list.includes(v.toLowerCase()));
+  if (ok(tokens.accent, ACTION)) r.setProperty("--accent", tokens.accent);
+  if (ok(tokens.bg, ["#000000"])) r.setProperty("--bg", tokens.bg);          // D: the background is always black
+  if (ok(tokens.fg, TEXT)) r.setProperty("--fg", tokens.fg);
   if (typeof tokens.radius === "number" && tokens.radius >= 0 && tokens.radius <= 40) r.setProperty("--radius", tokens.radius + "px");
   if (FONTS[tokens.font]) r.setProperty("--font", FONTS[tokens.font]);
 }
@@ -190,23 +206,23 @@ export function renderComponent(c, ctx) {
     case "button": el = h("a", { class: "c-button" + (p.variant === "primary" ? " primary" : ""), href: safeHref(p.href) }, t(p.text)); break;
     case "grid": el = h("div", { class: "c-grid" }, (c.children || []).map(k => renderComponent(k, ctx))); break;
     case "card": el = h(p.href ? "a" : "div", { class: "c-card", href: p.href ? safeHref(p.href) : null },
-      p.icon ? h("div", { class: "ico", "aria-hidden": "true" }, String(p.icon).slice(0, 4)) : null, h("h3", {}, t(p.title)), h("p", {}, t(p.text)),
+      p.icon ? h("div", { class: "ico", "aria-hidden": "true" }, glyph(p.icon)) : null, h("h3", {}, t(p.title)), h("p", {}, t(p.text)),
       p.badge ? h("span", { class: "badge " + (["ok", "warn", "bad"].includes(p.tone) ? p.tone : "") }, t(p.badge)) : null); break;
     case "image": el = h("figure", { class: "c-image", style: "margin:0" }, h("img", { src: safeHref(p.src), alt: t(p.alt), loading: "lazy" })); break;
     case "tool": el = h("div", { class: "c-tool" }); if (TOOL_ACTIONS.includes(p.action)) ctx.tools.push([el, p.action, p]); break;
     case "footer": el = h("footer", { class: "c-footer" }, t(p.text)); break;
   }
   el.dataset.cid = c.id; el.dataset.type = c.type;
-  applyStyle(el, c.style, (ctx.spec.typeStyles || {})[c.type]);
+  applyStyle(el, c.style, (ctx.spec.typeStyles || {})[c.type], ctx.editing);
   if (el.dataset.hidden && !ctx.editing) el.style.display = "none";
   return el;
 }
 export async function renderPage(spec, root, opts = {}) {
   const ctx = { spec, tools: [], editing: !!opts.editing };
-  applyTokens(spec.tokens);
+  applyTokens(spec.tokens, ctx.editing);
   root.replaceChildren(...spec.components.map(c => renderComponent(c, ctx)).filter(Boolean));
   for (const [el, action, p] of ctx.tools) {
-    try { const m = await import(BASE + "assets/tools/" + action + ".js"); await m.mount(el, { props: p, editing: ctx.editing }); }
+    try { const m = await import(BASE + "assets/tools/" + action + ".js" + REL); await m.mount(el, { props: p, editing: ctx.editing }); }
     catch (e) { el.append(h("p", { class: "err" }, L("This tool failed to load: ", "Інструмент не завантажився: ") + e.message)); }
   }
 }
@@ -231,16 +247,16 @@ export async function specHash(spec) {
 }
 
 // ---------- shell
-const NAV = [["", "🏠", "Home", "Головна"], ["account/", "👤", "Account", "Акаунт"]];   // D-01c: no product pages
+const NAV = [["", "home", "Home", "Головна"], ["account/", "user", "Account", "Акаунт"]];   // D-01c: no product pages
 function shell(page) {
   const here = location.pathname;
   const cur = p => BASE + p === here ? "page" : null;
   const top = h("header", { class: "top" }, h("div", { class: "wrap" },
-    h("a", { class: "logo", href: BASE }, "YuVi ", h("b", {}, "Studio")),
+    h("a", { class: "logo", href: BASE }, "YuVi", h("b", {}, "Studio")),
     h("nav", { "aria-label": "main" }, NAV.map(([p, , en, uk]) => h("a", { href: BASE + p, "aria-current": cur(p) }, L(en, uk)))),
     h("button", { class: "chip", onclick: () => setLang(LANG === "uk" ? "en" : "uk"), "aria-label": "language" }, LANG === "uk" ? "EN" : "UA"),
     auth.owner ? h("a", { class: "chip", href: BASE + "owner/" }, L("Owner", "Власник")) : null));
-  const tab = h("nav", { class: "tabbar", "aria-label": "tabs" }, NAV.map(([p, i, en, uk]) => h("a", { href: BASE + p, "aria-current": cur(p) }, h("span", {}, i), L(en, uk))));
+  const tab = h("nav", { class: "tabbar", "aria-label": "tabs" }, NAV.map(([p, i, en, uk]) => h("a", { href: BASE + p, "aria-current": cur(p) }, icon(i), L(en, uk))));
   return { top, tab };
 }
 
@@ -259,12 +275,13 @@ export async function boot(rerender = false) {
   booted = true;
   const res = await fetch(BASE + "specs/" + page + ".json", { cache: "no-cache" });
   let spec = await res.json();
-  let source = "public", global = null;
-  if (auth.owner) {                                         // owner sees the approved private version (or the working draft)
+  let source = "public", global = null, draft = null;
+  if (auth.owner) {                                         // owner sees the approved private version; the working draft only in the editor (R3+)
     try {
       const rec = await ownerKV.get("uvt.page." + page);
-      const pick = rec?.draft || (rec?.versions || []).find(v => v.v === rec.approved)?.spec;
-      if (pick?.components) { spec = pick; source = rec?.draft ? "draft" : "approved"; }
+      const appr = (rec?.versions || []).find(v => v.v === rec.approved)?.spec;
+      if (appr?.components) { spec = appr; source = "approved"; }
+      if (rec?.draft?.components) draft = rec.draft;
     } catch { /* keep public spec */ }
     try { global = await ownerKV.get("uvt.global"); } catch {}
   }
@@ -274,8 +291,8 @@ export async function boot(rerender = false) {
   await renderPage(mergeGlobal(spec, global), $("#page"), {});
   window.YS = { spec, page, source };
   if (auth.owner) {
-    const ed = await import(BASE + "assets/editor.js");
-    ed.attach({ page, spec, global, source, root: $("#page") });
+    const ed = await import(BASE + "assets/editor.js" + REL);
+    ed.attach({ page, spec: draft || spec, approvedSpec: spec, global, source: draft ? "draft" : source, root: $("#page") });
   }
 }
 if (!window.YS_NO_BOOT) boot().catch(e => { document.body.append(h("p", { class: "err", style: "padding:16px" }, "Error: " + e.message)); });

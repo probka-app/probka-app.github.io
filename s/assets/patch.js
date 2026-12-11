@@ -1,6 +1,6 @@
 // PageSpec patches: the only way the editor and text commands change a page.
 // Every op is allowlisted and validated; a patch is bound to the hash of the spec it was made for.
-import { TYPES, STYLE_KEYS, validStyle, safeHref, findComp, LANG } from "./core.js";
+import { TYPES, STYLE_KEYS, validStyle, safeHref, findComp, LANG } from "./core.js?v=6fc83677bf";
 
 export const clone = o => JSON.parse(JSON.stringify(o));
 export const TEXT_PROPS = { hero: ["title", "text"], heading: ["text"], text: ["text"], button: ["text"], card: ["title", "text", "badge"], footer: ["text"], image: ["alt"] };
@@ -84,9 +84,12 @@ export function applyGlobal(g, ops) {
 export function countType(spec, type) { let n = 0; const w = l => l.forEach(c => { if (c.type === type) n++; if (c.children) w(c.children); }); w(spec.components || []); return n; }
 
 // ---------- text commands → patch (deterministic, EN + UK). Unknown requests go to the executor queue.
-const COLORS = [[/червон|\bred\b/, "#e5484d"], [/син[іьяюеи]|\bblue\b/, "#3b82f6"], [/блакит|light blue|cyan/, "#38bdf8"], [/зелен|\bgreen\b/, "#22c55e"],
+// R2: colour words of the YuVi palette resolve to the DS tokens (UVT-CTX-0009). Words outside the palette still work in a
+// DRAFT (D-06 free editing) but are marked in the plan, and the design check refuses them at approval (ds/conformance.js).
+const COLORS = [[/червон|\bred\b/, "#f87171"], [/син[іьяюеи]|\bblue\b/, "#60a5fa"], [/блакит|light blue|cyan/, "#38bdf8"], [/зелен|\bgreen\b/, "#4ade80"],
   [/жовт|золот|yellow|gold/, "#f2c94c"], [/біл|white/, "#ffffff"], [/чорн|black/, "#000000"], [/помаранч|оранж|orange/, "#f97316"],
-  [/фіолет|purple|violet/, "#8b5cf6"], [/рожев|pink/, "#ec4899"], [/сір|gr[ae]y/, "#9ca3af"], [/темн|dark/, "#151517"]];
+  [/фіолет|purple|violet/, "#8b5cf6"], [/рожев|pink/, "#ec4899"], [/сір|gr[ae]y/, "#a3a3a3"], [/темн|dark/, "#101010"]];
+const PALETTE_HEX = ["#000000", "#101010", "#141414", "#181818", "#1f1f1f", "#292929", "#333333", "#ffffff", "#a3a3a3", "#767676", "#60a5fa", "#4ade80", "#f87171"];
 const TYPE_WORDS = [[/кнопк|button/, "button"], [/заголов|heading|title/, "heading"], [/картк|card/, "card"], [/футер|підвал|footer/, "footer"], [/зображ|картинк|image|picture/, "image"], [/абзац|paragraph/, "text"]];
 const DEF_SIZE = { hero: 48, heading: 24, text: 16, button: 16, card: 16, footer: 14, image: 16 };
 
@@ -107,6 +110,7 @@ export function parseCommand(text, sel, spec) {
   };
   const hex = s.match(/#[0-9a-f]{6}\b/);
   let color = hex ? hex[0] : null; if (!color) for (const [re, c] of COLORS) if (re.test(s)) { color = c; break; }
+  if (color && !PALETTE_HEX.includes(color)) said.push(`${color} is outside the YuVi palette: allowed in the draft, refused at approval`);
   if (color) {
     if (/фон|тло|background|bg\b/.test(s)) style("background", color, `background ${color}`);
     else if (!target && /акцент|accent|тем[аиу]|theme/.test(s)) { ops.push({ op: "token", key: "accent", value: color, global: allPages }); said.push(`accent colour ${color}`); }

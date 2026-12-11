@@ -16,16 +16,6 @@
    }
   },
   {
-   "id": "intro",
-   "type": "text",
-   "props": {
-    "text": {
-     "en": "Private. Technologies, requests, versions and video specs.",
-     "uk": "Приватно. Технології, запити, версії та специфікації відео."
-    }
-   }
-  },
-  {
    "id": "tool",
    "type": "tool",
    "props": {

@@ -1,0 +1,20 @@
+/* YuVi Design System D (YUVI-DESIGN-IMPLEMENT-001; INTEGRATION-001; LEGACY-REMOVE-001).
+   Owner decision 2026-12-08 (YUVI-DESIGN-INTEGRATION-001, verbatim in Notion SENT-DESIGN-INTEGRATION-001):
+   «Приймаю варіант D як візуальну основу подальшої інтеграції.»
+   D is the ONLY design: white main button, soft shape (radius 18/12, surfaces #141414/#1f1f1f), page margin 20–24 px, gap 12 px.
+   The comparison variants A–C and their address switch were removed (LEGACY-REMOVE-001); git history keeps them.
+   Blue stays the colour of links and focus; green/red stay status only; the background is always black. */
+:root {
+  --yv-primary-bg: #ffffff;
+  --yv-primary-fg: #000000;
+  --yv-primary-hover: #e6e6e6;
+  --yv-surface-1: #141414;
+  --yv-surface-2: #1f1f1f;
+  --yv-border: #333333;
+  --yv-radius: 18px;
+  --yv-radius-s: 12px;
+  --yv-card-pad: var(--yv-s4);
+  --yv-page-pad: 20px;      /* owner 2026-12-08: page margin 20–24 px (24 px from 400 px wide, below) */
+  --yv-gap: 12px;           /* CTX-0030: 12-16 px between choice cards */
+}
+@media (min-width: 400px) { :root { --yv-page-pad: 24px; } }

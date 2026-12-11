@@ -1,0 +1,19 @@
+{
+  "name": "YuVi Design System",
+  "version": "0.2.0-d.2",
+  "status": "Design System D, accepted by the owner (2026-12-08, YUVI-DESIGN-INTEGRATION-001); the only design of the site; variants A-C removed (LEGACY-REMOVE-001); not merged, not in production",
+  "base": "uvt-core design/yuvi-ds/v0.1 @ a34730d",
+  "decisions": [
+    "D is the only design (white main action, soft shape); A-C removed",
+    "main action: full width, 48 px, 16 px text, pill",
+    "secondary buttons compact (44 px, 14 px)",
+    "page margin 20-24 px",
+    "warnings neutral, no new colour"
+  ],
+  "files": {
+    "tokens.css": "e42172108069f0c65cfbfbecfc60d26d09c8deed9c1266c5c7a380755ba90ae0",
+    "components.css": "b55eee6ed55c11737efc953fbf13a9b499dfc8e29854369ef10bfe10b2de74d1",
+    "variants.css": "4365bf9e6ad4f095b1e25bc89db00b3afde8ac315d484b2a7e85e3ffbca4acdf",
+    "icons.js": "ac59cf889904ae4a149b4b2ef371afd9049f2fe5de56e2d751235f983734e229"
+  }
+}

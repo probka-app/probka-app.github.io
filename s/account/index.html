@@ -9,17 +9,25 @@
 <meta property="og:title" content="Account — YuVi Studio">
 <meta property="og:description" content="Sign in to YuVi Studio.">
 <meta property="og:type" content="website">
-<meta name="theme-color" content="#0b0b0c">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<style>/* LEGACY-REMOVE-001: first paint before any stylesheet is Design System D black, and nothing but a neutral loading state */
+html,body{margin:0;background:#000;color:#fff;color-scheme:dark}
+.boot{min-height:100vh;padding:max(76px,calc(env(safe-area-inset-top) + 64px)) 20px 0;box-sizing:border-box;max-width:720px;margin:0 auto}
+.boot i{display:block;height:20px;border-radius:12px;background:#141414;margin:0 0 12px}.boot i:first-child{width:45%;height:28px}.boot i.b{height:96px;border-radius:18px}
+@media (prefers-reduced-motion:no-preference){.boot i{animation:boot 1.2s ease-in-out infinite alternate}}@keyframes boot{to{background:#1f1f1f}}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.boot noscript p{font:16px/1.45 system-ui,-apple-system,sans-serif;color:#a3a3a3}</style>
 <meta name="robots" content="noindex">
 <link rel="icon" href="/favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="stylesheet" href="/s/assets/app.css">
-<script type="module" src="/s/assets/core.js"></script>
+<link rel="stylesheet" href="/s/assets/app.css?v=6fc83677bf">
+<script type="module" src="/s/assets/core.js?v=6fc83677bf"></script>
 </head>
 <body>
 <div id="app" data-page="account">
-<main class="wrap"><h1>Account — YuVi Studio</h1><p>Sign in to YuVi Studio.</p><p lang="uk">Вхід до YuVi Studio.</p></main>
-<noscript><p class="wrap">This page needs JavaScript. / Для цієї сторінки потрібен JavaScript.</p></noscript>
+<main class="boot" aria-busy="true"><h1 class="vh">Account — YuVi Studio</h1><i></i><i></i><i class="b"></i>
+<noscript><p>This page needs JavaScript. / Для цієї сторінки потрібен JavaScript.</p></noscript></main>
 </div>
 </body>
 </html>
