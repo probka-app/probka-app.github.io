@@ -69,4 +69,4 @@ it everywhere with no way back to an earlier design. APERTURE is an evolution of
   personal settings only inside this palette (a stored style can change the main action's void to a D surface, never its edge or shape).
 - These are the start parameters of the APERTURE-003 demonstration, pending the owner's acceptance on a real iPhone.
 
-Gate: `python3 tools/check_legacy.py` (also inside `node --test tests/design/`); negative proof: `node --test tests/design/aperture_gate.test.mjs`.
+Gate: `python3 tools/check_legacy.py` (also inside `node --test tests/design/*.test.mjs`); negative proof: `node --test tests/design/aperture_gate.test.mjs`.
