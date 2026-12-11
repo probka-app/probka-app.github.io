@@ -1,5 +1,5 @@
 // Renders one copy of every shared DS component into three places (page, card, surface-2), for the R2 regression test.
-import { iconSvg, ICONS } from "/s/assets/ds/icons.js?v=626a446cfe";
+import { iconSvg, ICONS } from "/s/assets/ds/icons.js?v=92c97867bb";
 const T = n => `<span class="yv-label">Підпис</span>
 <p class="yv-sub">Другорядний текст</p>
 <div class="yv-row"><button class="yv-btn yv-btn--primary">Головна дія</button><button class="yv-btn">Друга дія</button><button class="yv-btn" disabled>Недоступно</button><button class="yv-btn yv-btn--icon" aria-label="Інформація">${iconSvg("info")}</button></div>

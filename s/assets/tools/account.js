@@ -1,6 +1,6 @@
 // Account: sign in / out, register, forgotten password and new password (D-01a: these lived only in the old root page).
 // D-01b: read-only subscription, payments and saved files (no payment is started here).
-import { h, L, BASE, auth, fmtBytes } from "../core.js?v=626a446cfe";
+import { h, L, BASE, auth, fmtBytes } from "../core.js?v=92c97867bb";
 
 const flag = k => { try { return sessionStorage.getItem(k); } catch { return null; } };
 const unflag = k => { try { sessionStorage.removeItem(k); } catch {} };

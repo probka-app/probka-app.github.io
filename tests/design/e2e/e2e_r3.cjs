@@ -69,7 +69,7 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
 
   // a global change that is fine here (account has no buttons) but breaks another page is refused
   await p.click('[aria-label="deselect"]').catch(() => {});
-  await p.fill(".ed-bar textarea", "всі кнопки білі на всіх сторінках"); await p.click('.ed-bar button:has-text("Виконати")'); await p.click('.ed-bar button:has-text("Прийняти")'); await p.waitForTimeout(1300);
+  await p.fill(".ed-bar textarea", "всі кнопки чорні на всіх сторінках");   // APERTURE: black text on the black main action breaks home await p.click('.ed-bar button:has-text("Виконати")'); await p.click('.ed-bar button:has-text("Прийняти")'); await p.waitForTimeout(1300);
   await p.click('.ed-bar button:has-text("Затвердити версію")'); await p.waitForTimeout(400);
   let list = await p.locator(".ed-conf li").allInnerTexts();
   P("global/approval checks every page it reaches (home breaks)", /Не затверджено/.test(await p.locator("[data-status]").innerText()) && list.some(x => x.startsWith("home")), { list: list.slice(0, 4) });
@@ -135,10 +135,11 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
   const draftHome = withBtn({ background: "#181818", color: "#ffffff" });
   const c6 = await mk({ "uvt.page.home": { versions: [], approved: null, draft: draftHome } });
   p = await open(c6, "/s/"); await p.waitForTimeout(200);
-  const bgBtn = () => p.$eval('[data-cid="hero-account"]', e => getComputedStyle(e).backgroundColor);
+  // APERTURE: the main action's void is --yv-primary-bg (the edge stays); a draft/approved surface changes only the void
+  const bgBtn = () => p.$eval('[data-cid="hero-account"]', e => getComputedStyle(e).getPropertyValue("--yv-primary-bg").trim());
   const outside = await bgBtn(), fab = await p.locator(".ed-fab").innerText();
   await edit(p); const inside = await bgBtn();
-  P("draft/page draft shown only in the editor; the button says a draft waits", outside === "rgb(255, 255, 255)" && inside === "rgb(24, 24, 24)" && /чернетка/.test(fab), { outside, inside, fab });
+  P("draft/page draft shown only in the editor; the button says a draft waits", outside === "#000000" && inside === "#181818" && /чернетка/.test(fab), { outside, inside, fab });
   await p.click('[data-cid="hero-account"]');
   await p.evaluate(() => { window.YS_EDITOR.busy = true; });
   const before = await p.evaluate(() => JSON.stringify(window.YS_EDITOR.spec));
@@ -150,7 +151,7 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
   s = await kv(p);
   P("snapshot/approval writes exactly the checked draft", s["uvt.page.home"]?.approved === 1 && JSON.stringify(s["uvt.page.home"].versions[0].spec) === JSON.stringify(draftHome), {});
   await p.click(".ed-fab"); await p.waitForTimeout(200);
-  P("draft/after approval the page shows it outside the editor", (await bgBtn()) === "rgb(24, 24, 24)" && !/чернетка/.test(await p.locator(".ed-fab").innerText()), {});
+  P("draft/after approval the page shows it outside the editor", (await bgBtn()) === "#181818" && !/чернетка/.test(await p.locator(".ed-fab").innerText()), {});
   await c6.close();
   const c7 = await b.newContext({ viewport: { width: 440, height: 956 }, deviceScaleFactor: 2, locale: "uk-UA" }); p = await c7.newPage();
   c7.on("request", r => { const u = new URL(r.url()); if (u.host !== "localhost:8787" && !["data:", "blob:"].includes(u.protocol)) ext.push(r.url()); });

@@ -1,8 +1,8 @@
 // Owner design editor. Loaded only when the server says the signed-in user is the owner (rpc is_owner).
 // It edits the same PageSpec the site renders; every change is a validated patch (patch.js). No code can be injected.
-import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, icon } from "./core.js?v=626a446cfe";
-import { clone, applyPatch, applyGlobal, parseCommand, countType, TEXT_PROPS, LINK_PROPS, ADDABLE, CONTAINERS } from "./patch.js?v=626a446cfe";
-import { checkSpec, contrast, SURFACES, TEXT, ACTION } from "./ds/conformance.js?v=626a446cfe";
+import { h, L, t, LANG, BASE, ownerKV, store, renderPage, findComp, specHash, mergeGlobal, STYLE_KEYS, icon } from "./core.js?v=92c97867bb";
+import { clone, applyPatch, applyGlobal, parseCommand, countType, TEXT_PROPS, LINK_PROPS, ADDABLE, CONTAINERS } from "./patch.js?v=92c97867bb";
+import { checkSpec, contrast, SURFACES, TEXT, ACTION } from "./ds/conformance.js?v=92c97867bb";
 
 const PAGES = ["home", "account", "owner"];
 const DEVICES = [["390", 390], ["820", 820], ["1280", 1280]];   // preview widths, px

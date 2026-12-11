@@ -7,9 +7,9 @@
    Palette of UVT-CTX-0009 only: black background, white, gray, blue (main action, links, focus), green (success), red (error).
    No light theme: the background is always black. The old site variables (--bg, --fg, --accent …) are kept as aliases of the
    DS tokens, so PageSpec styles, the owner editor and the tools keep working without changes. */
-@import url("ds/tokens.css?v=626a446cfe");
-@import url("ds/components.css?v=626a446cfe");
-@import url("ds/variants.css?v=626a446cfe");
+@import url("ds/tokens.css?v=92c97867bb");
+@import url("ds/components.css?v=92c97867bb");
+@import url("ds/variants.css?v=92c97867bb");
 :root {
   --bg: var(--yv-bg); --fg: var(--yv-text); --mut: var(--yv-text-2); --line: var(--yv-border); --card: var(--yv-surface-1); --field: var(--yv-surface-1);
   --accent: var(--yv-ap-edge-2); --accent-fg: var(--yv-primary-fg); --ok: var(--yv-success); --warn: var(--yv-warning-mark); --bad: var(--yv-danger);
