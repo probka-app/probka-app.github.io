@@ -69,10 +69,11 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
 
   // a global change that is fine here (account has no buttons) but breaks another page is refused
   await p.click('[aria-label="deselect"]').catch(() => {});
-  await p.fill(".ed-bar textarea", "всі кнопки чорні на всіх сторінках");   // APERTURE: black text on the black main action breaks home await p.click('.ed-bar button:has-text("Виконати")'); await p.click('.ed-bar button:has-text("Прийняти")'); await p.waitForTimeout(1300);
+  // APERTURE: black text on the black main action breaks home (the old white-on-white case no longer exists)
+  await p.fill(".ed-bar textarea", "всі кнопки чорні на всіх сторінках"); await p.click('.ed-bar button:has-text("Виконати")'); await p.click('.ed-bar button:has-text("Прийняти")'); await p.waitForTimeout(1300);
   await p.click('.ed-bar button:has-text("Затвердити версію")'); await p.waitForTimeout(400);
   let list = await p.locator(".ed-conf li").allInnerTexts();
-  P("global/approval checks every page it reaches (home breaks)", /Не затверджено/.test(await p.locator("[data-status]").innerText()) && list.some(x => x.startsWith("home")), { list: list.slice(0, 4) });
+  P("global/approval checks every page it reaches (home breaks)", /Не затверджено/.test(await p.locator("[data-status]").innerText()) && list.some(x => x.startsWith("home")), { list: list.slice(0, 4), status: await p.locator("[data-status]").innerText(), bar: (await p.locator(".ed-bar").innerText()).slice(0, 300) });
   s = await kv(p); P("global/refused approval changed nothing", !("uvt.global" in s) && !(s["uvt.page.account"]?.approved), {});
   await p.click('[aria-label="undo"]'); await p.waitForTimeout(1300);
 

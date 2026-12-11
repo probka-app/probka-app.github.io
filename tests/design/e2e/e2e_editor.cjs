@@ -12,7 +12,8 @@ const ownerInit = seed => `sessionStorage.setItem("pv.mode", JSON.stringify("own
   let dialogs = []; pg.on("dialog", d => { dialogs.push(d.message()); d.accept("R2 e2e"); });
   await pg.goto(`${BASE}/s/`); await pg.waitForSelector(".ed-fab"); await pg.click(".ed-fab"); await pg.waitForSelector(".ed-bar");
   P("editor/opens for synthetic owner", true, {});
-  const bg = () => pg.$eval('[data-cid="hero-account"]', e => getComputedStyle(e).backgroundColor);
+  // APERTURE: the main action's void is --yv-primary-bg (the edge stays); a style changes only the void
+  const bg = () => pg.$eval('[data-cid="hero-account"]', e => { const v = getComputedStyle(e).getPropertyValue("--yv-primary-bg").trim(); return v === "#181818" ? "rgb(24, 24, 24)" : v; });
   const bg0 = await bg();
   await pg.click('[data-cid="hero-account"]'); await pg.waitForSelector(".ed-bar >> text=button");
   await pg.click('.ed-bar .row:has(label:text-is("Фон")) button.sw[title="#181818"]');
