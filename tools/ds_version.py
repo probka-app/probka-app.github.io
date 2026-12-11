@@ -5,10 +5,10 @@ import hashlib, json, sys
 from pathlib import Path
 DS = Path(__file__).resolve().parent.parent / "s" / "assets" / "ds"
 FILES = ["tokens.css", "components.css", "variants.css", "icons.js"]
-META = {"name": "YuVi Design System", "version": "0.2.0-d.1",
-        "status": "candidate; variant D accepted by the owner as the basis for integration (2026-12-08, YUVI-DESIGN-INTEGRATION-001); not merged, not in production",
+META = {"name": "YuVi Design System", "version": "0.2.0-d.2",
+        "status": "Design System D, accepted by the owner (2026-12-08, YUVI-DESIGN-INTEGRATION-001); the only design of the site; variants A-C removed (LEGACY-REMOVE-001); not merged, not in production",
         "base": "uvt-core design/yuvi-ds/v0.1 @ a34730d",
-        "decisions": ["D default (white main action, soft shape)", "main action: full width, 48 px, 16 px text, pill",
+        "decisions": ["D is the only design (white main action, soft shape); A-C removed", "main action: full width, 48 px, 16 px text, pill",
                       "secondary buttons compact (44 px, 14 px)", "page margin 20-24 px", "warnings neutral, no new colour"]}
 cur = {**META, "files": {f: hashlib.sha256((DS / f).read_bytes()).hexdigest() for f in FILES}}
 p = DS / "DS_VERSION.json"

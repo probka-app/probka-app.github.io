@@ -1,6 +1,6 @@
 # YuVi Design System on the site (YUVI-DESIGN-IMPLEMENT-001)
 
-Status: **variant D accepted by the owner as the basis for integration (2026-12-08, YUVI-DESIGN-INTEGRATION-001); not merged, not in production.**
+Status: **Design System D, accepted by the owner (2026-12-08, YUVI-DESIGN-INTEGRATION-001), is the only design of the site.** LEGACY-REMOVE-001 removed the comparison variants A–C and the `?yv=` switch.
 Version and file hashes: `DS_VERSION.json` (`python3 tools/ds_version.py` checks it; `--write` after a DS change).
 
 Owner decisions applied: D is the default; the screen's main action (`.yv-btn--primary`, site `.btn.primary` / `.c-button.primary`) is white,
@@ -16,26 +16,19 @@ It is the existing UVT Design System v0.1, not a new one.
 | `components.css` | buttons, fields, select, segmented choice, card, chip, status, note, disclosure, table, list, tab bar, dialog | uvt-core v0.1 `components.css` @ a34730d + additions marked in the file |
 | `icons.js` | small 24×24 stroke icons (shown at 18–20 px); legacy emoji → icon map | from PR #26 (10 DS v0.1 icons + v0.2 candidates) |
 | `nav.js` | shared folder navigation (NAVIGATION-001): `createNav` (one level per screen, «Назад»/«Головна», state and drafts kept) and `flowDiagram` (blocks and lines for real links) | new, CANDIDATE (YUVI-DESIGN-NAVIGATION-001); styles = the last section of `components.css` |
-| `variants.css` | D as the default; A–C only for comparison in the private preview | new |
-| `variant.js` | `?yv=a|b|c|d` switch + small A/B/C/D bar; off by default | new, preview only; deleted after the choice |
+| `variants.css` | Design System D values (the only design) | new |
 
 Rules (owner, UVT-CTX-0009): background always black; colours only black, white, gray, blue, green, red; small symbols and icons.
-Blue = links, focus and (in A/C) the one main button; green = success; red = error; a colour always comes with a word.
+Blue = links and focus; green = success; red = error; a colour always comes with a word.
 
-## Variants (D is the default since 2026-12-08; A–C for comparison only)
-| | main button | shape and surfaces |
-|---|---|---|
-| A | blue `#60a5fa`, black text (DS v0.1) | compact: radius 10/6, surfaces `#101010`/`#181818`, border `#292929` |
-| B | white, black text | compact |
-| C | blue | soft: radius 18/12, surfaces `#141414`/`#1f1f1f`, border `#333333` |
-| D | white | soft |
-
-All four pass `python3 tools/check_design.py` (WCAG contrast for every text/accent pair on every surface + palette guard).
+## Removed variants
+A (blue button, compact), B (white button, compact) and C (blue button, soft) were candidates for comparison until the owner accepted D on 2026-12-08. They were removed in LEGACY-REMOVE-001 and live only in git history (PR #36). Nothing on the site can select them.
 
 ## Reuse in another page or product
 ```html
 <link rel="stylesheet" href="/s/assets/ds/tokens.css">
 <link rel="stylesheet" href="/s/assets/ds/components.css">
+<link rel="stylesheet" href="/s/assets/ds/variants.css">   <!-- required: Design System D values; without it the page shows DS v0.1 defaults -->
 <button class="yv-btn yv-btn--primary">Створити</button>
 <input class="yv-input"> <div class="yv-card">…</div> <span class="yv-status yv-status--ok">Готово</span>
 ```

@@ -6,8 +6,7 @@
 //   D-09: first frame + motion scheme + short description; video only after the choice.
 //   D-03 / CTX-0014: compact Simple/Pro switch top-centre; «Доручити системі» inside Simple; go back and change a choice.
 //   D-10: approval is Так/Ні with details, going back and edits.
-import { iconSvg } from "/s/assets/ds/icons.js";
-import { variantBar } from "/s/assets/ds/variant.js";
+import { iconSvg } from "/s/assets/ds/icons.js?v=6fc83677bf";
 
 const app = document.getElementById("app");
 const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag);
@@ -122,6 +121,5 @@ function bottom() {
 function draw() {
   app.replaceChildren(...[...top(), ...(S.step < STEPS.length ? stepView() : approveView())].filter(Boolean));
   document.querySelector(".pv-bottom")?.remove(); const b = bottom(); if (b) document.body.append(b);
-  document.querySelector(".yv-vbar")?.remove(); const vb = variantBar(true); if (vb) { vb.style.position = "static"; vb.style.marginTop = "24px"; vb.style.width = "max-content"; app.append(vb); }   // in the flow: never covers a choice
 }
 draw();

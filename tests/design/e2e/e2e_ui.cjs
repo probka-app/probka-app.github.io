@@ -30,10 +30,10 @@ const MEASURE = () => {
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
   ctx.on("request", r => { const u = new URL(r.url()); if (!["localhost:8787"].includes(u.host) && !u.protocol.startsWith("data") && !u.protocol.startsWith("blob")) ext.push(r.url()); });
   const pg = await ctx.newPage(); const errs = []; pg.on("pageerror", e => errs.push(e.message)); pg.on("console", m => { if (m.type() === "error") errs.push(m.text()); });
-  // 1. component gallery, 4 variants x 3 surfaces
+  // 1. component gallery, Design System D x 3 surfaces (A-C removed)
   const meas = {};
-  for (const v of ["a", "b", "c", "d"]) {
-    await pg.goto(`${BASE}/preview/components.html?yv=${v}`); await pg.waitForTimeout(300);
+  for (const v of ["d"]) {
+    await pg.goto(`${BASE}/preview/components.html`); await pg.waitForTimeout(300);
     await pg.evaluate(() => document.querySelectorAll("details").forEach(d => d.open = true));
     const m = await pg.evaluate(MEASURE); meas[v] = m;
     P(`components/${v}/contrast>=4.5`, m.low.length === 0, { texts: m.texts, min: m.minRatio, low: m.low.slice(0, 5) });
@@ -42,11 +42,11 @@ const MEASURE = () => {
     await pg.screenshot({ path: `${OUT}/components_${v}.png`, fullPage: true });
   }
   fs.writeFileSync(`${OUT}/measure_components.json`, JSON.stringify(meas, null, 1));
-  // 2. choice flow (same example in A-D), 390x664 fit check
+  // 2. choice flow (Design System D), 390x664 fit check
   const cm = {};
-  for (const v of ["a", "b", "c", "d"]) {
+  for (const v of ["d"]) {
     await pg.setViewportSize({ width: 390, height: 664 });
-    await pg.goto(`${BASE}/preview/choice.html?yv=${v}`); await pg.waitForTimeout(300);
+    await pg.goto(`${BASE}/preview/choice.html`); await pg.waitForTimeout(300);
     const g = await pg.evaluate(() => { const cs = [...document.querySelectorAll(".pv-card")].map(c => c.getBoundingClientRect()); const grid = document.querySelector(".pv-grid").getBoundingClientRect(); const pad = parseFloat(getComputedStyle(document.querySelector(".pv-choice")).paddingLeft);
       const st = getComputedStyle(document.querySelector(".pv-card"));
       return { cards: cs.length, cardW: Math.round(cs[0].width), cardH: Math.round(cs[0].height), gapX: Math.round(cs[1].left - cs[0].right), gridBottom: Math.round(grid.bottom), pageHeight: document.documentElement.scrollHeight, pagePad: pad, radius: st.borderRadius, bottomBarTop: Math.round(document.querySelector(".pv-bottom").getBoundingClientRect().top),
@@ -60,7 +60,7 @@ const MEASURE = () => {
   fs.writeFileSync(`${OUT}/measure_choice.json`, JSON.stringify(cm, null, 1));
   // full flow on D: details, more, delegate, pro, back + change, approve no/yes
   await pg.setViewportSize({ width: 390, height: 844 });
-  await pg.goto(`${BASE}/preview/choice.html?yv=d`);
+  await pg.goto(`${BASE}/preview/choice.html`);
   await pg.click(".pv-card >> nth=1"); const det = await pg.locator(".pv-detail summary").textContent(); await pg.click(".pv-detail summary");
   P("choice/details shows pluses and minuses", (await pg.locator(".pv-detail li").count()) >= 2, { summary: det });
   await pg.click("text=Ще варіанти"); P("choice/more variants -> next batch of 4 (R3: never 8 at once)", (await pg.locator(".pv-card").count()) === 4, {});

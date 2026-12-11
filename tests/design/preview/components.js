@@ -1,6 +1,5 @@
 // Renders one copy of every shared DS component into three places (page, card, surface-2), for the R2 regression test.
-import { iconSvg, ICONS } from "/s/assets/ds/icons.js";
-import { variantBar } from "/s/assets/ds/variant.js";
+import { iconSvg, ICONS } from "/s/assets/ds/icons.js?v=6fc83677bf";
 const T = n => `<span class="yv-label">Підпис</span>
 <p class="yv-sub">Другорядний текст</p>
 <div class="yv-row"><button class="yv-btn yv-btn--primary">Головна дія</button><button class="yv-btn">Друга дія</button><button class="yv-btn" disabled>Недоступно</button><button class="yv-btn yv-btn--icon" aria-label="Інформація">${iconSvg("info")}</button></div>
@@ -18,4 +17,3 @@ const T = n => `<span class="yv-label">Підпис</span>
 <p class="yv-err">Текст помилки</p><p class="yv-msg">Повідомлення</p>
 <div class="yv-row">${Object.keys(ICONS).slice(0, 10).map(k => `<span style="color:var(--yv-text-2)">${iconSvg(k)}</span>`).join("")}</div>`;
 for (const id of ["on-page", "on-card", "on-s2"]) document.getElementById(id).innerHTML = T(id);
-const vb = variantBar(true); if (vb) document.body.append(vb);

@@ -6,15 +6,15 @@
 // R3: the check works on the EFFECTIVE result, not on single declarations. For every component it resolves the same cascade
 // the renderer uses (core.js mergeGlobal + applyStyle): CSS defaults of the component type → global typeStyles → page
 // typeStyles → the component's own style, plus inheritance from parent components (text colour inherits, a transparent
-// background shows the parent's). Each text part is checked against the background really behind it, in every candidate
-// variant A–D (worst case), with the page tokens applied. It also checks readable sizes, button target size and protected
+// background shows the parent's). Each text part is checked against the background really behind it, in Design System D
+// (the only design), with the page tokens applied. It also checks readable sizes, button target size and protected
 // functions (hidden or missing). The editor adds a DOM check of the rendered draft (editor.js domAudit) on top of this model.
 //
-// Roles (UVT-CTX-0009 palette; DS v0.1 tokens; variants A-D):
+// Roles (UVT-CTX-0009 palette; DS v0.1 tokens; Design System D):
 //   page background  : always black #000000
 //   surfaces         : #000000 #101010 #141414 #181818 #1f1f1f   (backgrounds of sections, cards, grids …)
 //   text             : #ffffff #a3a3a3                           (#767676 is for non-text marks only)
-//   main action      : #60a5fa (blue) or #ffffff (white, variants B/D) — button background / accent token only
+//   main action      : #ffffff (white, D); #60a5fa (blue) allowed as an accent token — button background / accent token only
 //   on main action   : #000000 text on a blue or white button
 //   status           : #4ade80 green, #f87171 red — set by the site's own status components, not by page styles
 //   warning          : neutral text with a symbol, no colour (owner decision 2026-12-08, INTEGRATION-001: no new colour)
@@ -23,12 +23,9 @@ export const TEXT = ["#ffffff", "#a3a3a3"];
 export const ACTION = ["#60a5fa", "#ffffff"];
 export const PALETTE = [...new Set([...SURFACES, "#292929", "#333333", ...TEXT, "#767676", ...ACTION, "#4ade80", "#f87171"])];
 export const MIN_TEXT = 4.5, MIN_FONT = 12, TARGET = 44;
-// CSS defaults per variant (s/assets/ds/tokens.css + variants.css + app.css): what a component shows when nothing is set.
-// D is the default since the owner's decision of 2026-12-08; A–C remain for comparison in the private preview.
+// CSS defaults of Design System D (s/assets/ds/tokens.css + variants.css + app.css): what a component shows when nothing is set.
+// D is the only design since LEGACY-REMOVE-001 (owner decision of 2026-12-08); the comparison variants A–C were removed.
 export const VARIANTS = {
-  a: { card: "#101010", primaryBg: "#60a5fa", primaryFg: "#000000" },
-  b: { card: "#101010", primaryBg: "#ffffff", primaryFg: "#000000" },
-  c: { card: "#141414", primaryBg: "#60a5fa", primaryFg: "#000000" },
   d: { card: "#141414", primaryBg: "#ffffff", primaryFg: "#000000" },
 };
 const ROOT = { bg: "#000000", fg: "#ffffff", mut: "#a3a3a3" };

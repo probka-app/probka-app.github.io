@@ -1,6 +1,6 @@
 // PageSpec patches: the only way the editor and text commands change a page.
 // Every op is allowlisted and validated; a patch is bound to the hash of the spec it was made for.
-import { TYPES, STYLE_KEYS, validStyle, safeHref, findComp, LANG } from "./core.js";
+import { TYPES, STYLE_KEYS, validStyle, safeHref, findComp, LANG } from "./core.js?v=6fc83677bf";
 
 export const clone = o => JSON.parse(JSON.stringify(o));
 export const TEXT_PROPS = { hero: ["title", "text"], heading: ["text"], text: ["text"], button: ["text"], card: ["title", "text", "badge"], footer: ["text"], image: ["alt"] };

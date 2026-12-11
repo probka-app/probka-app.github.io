@@ -1,6 +1,9 @@
 // YuVi Studio (clean) — core: config, i18n, auth, PageSpec renderer, shell.
 // One renderer is used by the public site and by the owner's design editor.
 export const BASE = new URL("../", import.meta.url).pathname;           // "/s/"
+// LEGACY-REMOVE-001: the release stamp (?v=…) of this file. Every asset URL carries the same stamp (tools/release.py), dynamic
+// imports below too, so a browser can never combine new pages with cached files of an earlier design.
+export const REL = new URL(import.meta.url).search;
 export const CFG = {
   url: "https://zgkrtlpgozqjrmxbksld.supabase.co",
   key: "sb_publishable_LN1adXgbzo154fccPDcMpA_f5L9-rlm",                 // public (publishable) key, same as the current site
@@ -9,8 +12,8 @@ export const CFG = {
 const SESSION_KEY = "sb-zgkrtlpgozqjrmxbksld-auth-token";               // shared with the current site (same origin)
 
 // ---------- small utils
-import { iconSvg, EMOJI } from "./ds/icons.js";
-import { variantBar } from "./ds/variant.js";
+import { iconSvg, EMOJI } from "./ds/icons.js?v=6fc83677bf";
+import { PALETTE, ACTION, TEXT } from "./ds/conformance.js?v=6fc83677bf";
 // YuVi DS icon as an element (fixed SVG strings from ds/icons.js only; never user text)
 export function icon(name) { const s = document.createElement("span"); s.innerHTML = iconSvg(name); return s.firstChild; }
 // a card icon from content: a known legacy emoji becomes the matching small DS icon, anything else stays short text
@@ -153,10 +156,16 @@ export function validStyle(k, v) {
   return r.includes(v);
 }
 export function safeHref(u) { return typeof u === "string" && !/^\/[\/\\]/.test(u) && (/^(\/|\.\/|\.\.\/|#)/.test(u) || /^https:\/\//.test(u)) ? u : "#"; }   // no protocol-relative //host
-function applyStyle(el, st = {}, typeSt = {}) {
+// LEGACY-REMOVE-001: outside the owner's editor only Design System D colours are ever painted. A stored page or global design
+// from before the design check (old accent, light background …) is left untouched in the data but cannot show an old design:
+// an off-palette colour falls back to the D default. Inside the editor the draft is shown as edited (D-06), and approval is
+// refused while it has conflicts (ds/conformance.js).
+const inD = v => PALETTE.includes(String(v).toLowerCase());
+function applyStyle(el, st = {}, typeSt = {}, editing = false) {
   const s = { ...typeSt, ...st };
   for (const [k, v] of Object.entries(s)) {
     if (!validStyle(k, v)) continue;
+    if (!editing && STYLE_KEYS[k] === "color" && !inD(v)) continue;
     if (k === "color") el.style.color = v;
     else if (k === "background") el.style.background = v;
     else if (k === "fontSize") el.style.fontSize = v + "px";
@@ -174,12 +183,13 @@ function applyStyle(el, st = {}, typeSt = {}) {
     else if (k === "hidden" && v) el.dataset.hidden = "1";
   }
 }
-export function applyTokens(tokens = {}) {
+export function applyTokens(tokens = {}, editing = false) {
   const r = document.documentElement.style;
   for (const k of ["--accent", "--bg", "--fg", "--radius", "--font"]) r.removeProperty(k);
-  if (/^#[0-9a-f]{6}$/i.test(tokens.accent || "")) r.setProperty("--accent", tokens.accent);
-  if (/^#[0-9a-f]{6}$/i.test(tokens.bg || "")) r.setProperty("--bg", tokens.bg);
-  if (/^#[0-9a-f]{6}$/i.test(tokens.fg || "")) r.setProperty("--fg", tokens.fg);
+  const ok = (v, list) => /^#[0-9a-f]{6}$/i.test(v || "") && (editing || list.includes(v.toLowerCase()));
+  if (ok(tokens.accent, ACTION)) r.setProperty("--accent", tokens.accent);
+  if (ok(tokens.bg, ["#000000"])) r.setProperty("--bg", tokens.bg);          // D: the background is always black
+  if (ok(tokens.fg, TEXT)) r.setProperty("--fg", tokens.fg);
   if (typeof tokens.radius === "number" && tokens.radius >= 0 && tokens.radius <= 40) r.setProperty("--radius", tokens.radius + "px");
   if (FONTS[tokens.font]) r.setProperty("--font", FONTS[tokens.font]);
 }
@@ -203,16 +213,16 @@ export function renderComponent(c, ctx) {
     case "footer": el = h("footer", { class: "c-footer" }, t(p.text)); break;
   }
   el.dataset.cid = c.id; el.dataset.type = c.type;
-  applyStyle(el, c.style, (ctx.spec.typeStyles || {})[c.type]);
+  applyStyle(el, c.style, (ctx.spec.typeStyles || {})[c.type], ctx.editing);
   if (el.dataset.hidden && !ctx.editing) el.style.display = "none";
   return el;
 }
 export async function renderPage(spec, root, opts = {}) {
   const ctx = { spec, tools: [], editing: !!opts.editing };
-  applyTokens(spec.tokens);
+  applyTokens(spec.tokens, ctx.editing);
   root.replaceChildren(...spec.components.map(c => renderComponent(c, ctx)).filter(Boolean));
   for (const [el, action, p] of ctx.tools) {
-    try { const m = await import(BASE + "assets/tools/" + action + ".js"); await m.mount(el, { props: p, editing: ctx.editing }); }
+    try { const m = await import(BASE + "assets/tools/" + action + ".js" + REL); await m.mount(el, { props: p, editing: ctx.editing }); }
     catch (e) { el.append(h("p", { class: "err" }, L("This tool failed to load: ", "Інструмент не завантажився: ") + e.message)); }
   }
 }
@@ -278,11 +288,10 @@ export async function boot(rerender = false) {
   const { top, tab } = shell(page);
   const main = h("main", {}, h("div", { class: "wrap", id: "page" }));
   document.body.replaceChildren(top, main, tab);
-  const vb = variantBar(LANG === "uk"); if (vb) document.body.append(vb);   // preview-only (?yv=), see ds/variant.js
   await renderPage(mergeGlobal(spec, global), $("#page"), {});
   window.YS = { spec, page, source };
   if (auth.owner) {
-    const ed = await import(BASE + "assets/editor.js");
+    const ed = await import(BASE + "assets/editor.js" + REL);
     ed.attach({ page, spec: draft || spec, approvedSpec: spec, global, source: draft ? "draft" : source, root: $("#page") });
   }
 }
