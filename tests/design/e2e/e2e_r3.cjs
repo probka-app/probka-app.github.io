@@ -9,7 +9,7 @@ const home = JSON.parse(fs.readFileSync(__dirname + "/../../../s/specs/home.json
 const withBtn = (style, props = {}) => { const s = structuredClone(home); const b = s.components[0].children[0]; b.style = style; Object.assign(b.props, props); return s; };
 const CASES = {
   ce1: { ...withBtn({ background: "#ffffff" }, { variant: undefined }), typeStyles: { button: { color: "#ffffff" } } },   // audit: white text (type level) on white (element)
-  ce2: withBtn({ background: "#101010" }),                                                                                   // audit: primary on #101010, inherited black text
+  ce2: withBtn({ background: "#101010", color: "#000000" }),                                                                 // audit: primary on #101010 with black text (APERTURE text is white; a stored black one must be refused)
   ce3: withBtn({ fontSize: 8, minHeight: 1, hidden: true }),                                                                 // audit: tiny, flat, hidden protected sign-in link
 };
 const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "{}"));

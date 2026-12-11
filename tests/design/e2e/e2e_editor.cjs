@@ -88,7 +88,7 @@ const ownerInit = seed => `sessionStorage.setItem("pv.mode", JSON.stringify("own
     P(`guard/${host} ${q} -> D/APERTURE only`, v[0] === null && !v[1] && /^rgba?\(0, 0, 0(, 0)?\)\|.*rgb\(226, 236, 250\)/.test(v[2] || ""), { variant: v[0], bar: v[1], primaryBg: v[2] });
   }
   await p3.goto(`https://studio.yuvi.life/s/`); await p3.evaluate(() => sessionStorage.setItem("yv.variant", "c")); await p3.reload(); await p3.waitForSelector(".c-button.primary");
-  const sv = await look(); P("guard/a stored old choice is ignored (D only)", sv[0] === null && !sv[1] && s/^rgba?\(0, 0, 0(, 0)?\)\|.*rgb\(226, 236, 250\)/.test(v[2] || ""), { v: sv });
+  const sv = await look(); P("guard/a stored old choice is ignored (D only)", sv[0] === null && !sv[1] && /^rgba?\(0, 0, 0(, 0)?\)\|.*rgb\(226, 236, 250\)/.test(sv[2] || ""), { v: sv });
   P("no external requests (editor + legacy)", ext.length === 0, { ext });
   fs.writeFileSync(`${OUT}/e2e_editor.jsonl`, log.map(x => JSON.stringify(x)).join("\n") + "\n");
   console.log(`\n${log.filter(x => x.ok).length}/${log.length} passed`); await b.close();
