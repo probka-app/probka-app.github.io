@@ -65,7 +65,7 @@ const FIT = () => {
     const pg = await ctx.newPage(); pg.on("pageerror", e => errs.push(e.message)); pg.on("console", m => { if (m.type() === "error") errs.push(m.text()); });
     await seed(pg); return pg;
   };
-  const open = async (pg, hash = "") => { await pg.goto("about:blank"); await pg.goto(`${BASE}/s/owner/?yv=d${hash}`); await pg.waitForSelector(".yv-nav__title"); await pg.waitForTimeout(250); };
+  const open = async (pg, hash = "") => { await pg.goto("about:blank"); await pg.goto(`${BASE}/s/owner/${hash}`); await pg.waitForSelector(".yv-nav__title"); await pg.waitForTimeout(250); };
   const title = pg => pg.locator(".yv-nav__title").textContent();
   const tap = async (pg, text) => { await pg.locator(".yv-nav__block", { hasText: text }).first().click(); await pg.waitForTimeout(250); };
 

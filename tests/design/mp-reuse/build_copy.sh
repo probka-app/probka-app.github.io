@@ -11,12 +11,12 @@ D="$OUT/copy/mp/price-guard"; mkdir -p "$D/ds"
 # pinned copies of the shared DS files (same bytes as s/assets/ds at this commit)
 cp "$REPO/s/assets/ds/tokens.css" "$REPO/s/assets/ds/components.css" "$REPO/s/assets/ds/variants.css" "$D/ds/"
 cp "$HERE/adapter.price-guard.css" "$D/ds/adapter.css"
-# index.html: only the <head> gets the DS links after the product's own stylesheet, and the candidate variant D marker
+# index.html: only the <head> gets the DS links after the product's own stylesheet, (Design System D is the default of the DS files; no variant marker)
 python3 - "$D/index.html" <<'PY'
 import sys; p=sys.argv[1]; s=open(p,encoding="utf-8").read()
 a='<link rel="stylesheet" href="style.css">'; assert s.count(a)==1
 s=s.replace(a,'<link rel="stylesheet" href="ds/tokens.css">\n<link rel="stylesheet" href="ds/components.css">\n<link rel="stylesheet" href="ds/variants.css">\n'+a+'\n<link rel="stylesheet" href="ds/adapter.css">')
-assert s.count('<html lang="uk">')==1; s=s.replace('<html lang="uk">','<html lang="uk" data-yv-variant="d">')
+assert s.count('<html lang="uk">')==1
 open(p,"w",encoding="utf-8").write(s)
 PY
 for f in engine.js app.js style.css demo/demo-data.js manifest.json; do

@@ -272,7 +272,7 @@ async function checkAllPages(g) {
   }
   return out;
 }
-// R3: DOM check of the draft as it is really rendered (computed colours, sizes, overlaps), in the current variant and width
+// R3: DOM check of the draft as it is really rendered (computed colours, sizes, overlaps), in Design System D at the current width
 export function domAudit(root = S.root) {
   const out = [], px = v => parseFloat(v) || 0;
   const rgb = c => { const m = (c.match(/[\d.]+/g) || []).map(Number); return m.length >= 3 && (m.length < 4 || m[3] > 0.5) ? "#" + m.slice(0, 3).map(x => Math.round(x).toString(16).padStart(2, "0")).join("") : null; };
@@ -322,7 +322,7 @@ async function approve() {
   finally { S.busy = false; if (!ok) { clearTimeout(S.saveT); S.saveT = setTimeout(saveNow, 1000); } }
 }
 async function approveSnapshot(snap) {
-  // D-06: automatic check before approval — the effective model (all variants), the rendered page, and every page a global change reaches
+  // D-06: automatic check before approval — the effective model (Design System D), the rendered page, and every page a global change reaches
   const own = checkSpec(snap.spec, snap.global, { page: S.page }), dom = S.on ? domAudit() : [];
   let all = [];
   const gChanged = gDiff();

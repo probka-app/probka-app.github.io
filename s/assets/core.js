@@ -10,7 +10,6 @@ const SESSION_KEY = "sb-zgkrtlpgozqjrmxbksld-auth-token";               // share
 
 // ---------- small utils
 import { iconSvg, EMOJI } from "./ds/icons.js";
-import { variantBar } from "./ds/variant.js";
 // YuVi DS icon as an element (fixed SVG strings from ds/icons.js only; never user text)
 export function icon(name) { const s = document.createElement("span"); s.innerHTML = iconSvg(name); return s.firstChild; }
 // a card icon from content: a known legacy emoji becomes the matching small DS icon, anything else stays short text
@@ -278,7 +277,6 @@ export async function boot(rerender = false) {
   const { top, tab } = shell(page);
   const main = h("main", {}, h("div", { class: "wrap", id: "page" }));
   document.body.replaceChildren(top, main, tab);
-  const vb = variantBar(LANG === "uk"); if (vb) document.body.append(vb);   // preview-only (?yv=), see ds/variant.js
   await renderPage(mergeGlobal(spec, global), $("#page"), {});
   window.YS = { spec, page, source };
   if (auth.owner) {

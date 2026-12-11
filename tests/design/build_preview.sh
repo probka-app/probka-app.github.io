@@ -32,7 +32,7 @@ cat > "$site/build.json" <<J
 {"task":"YUVI-DESIGN-IMPLEMENT-001-R3","repo":"probka-app/probka-app.github.io","pr":36,"commit":"$commit",
  "data":"synthetic only: no Supabase, no external hosts (CSP connect-src 'self')",
  "preview_only_changes":["s/assets/core.js: supabase-js CDN URL -> /preview/fake-supabase.js (1 line)","_headers","build.json","preview/ (copy of tests/design/preview/)"$mp],
- "removed":["supabase/","tools/","tests/","CNAME","README.md"],"status":"candidate, not approved; variant D recommended, not approved"}
+ "removed":["supabase/","tools/","tests/","CNAME","README.md"],"status":"candidate; Design System D (owner 2026-12-08, INTEGRATION-001) is the only design; merge and production not approved"}
 J
 (cd "$site" && find . -type f ! -name MANIFEST.sha256 | sort | xargs sha256sum > MANIFEST.sha256)
 rm -f "$out/yuvi-design-preview-r2.zip"; (cd "$site" && zip -q -r -X "../yuvi-design-preview-r2.zip" .)

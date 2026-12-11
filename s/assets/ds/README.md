@@ -1,9 +1,15 @@
 # YuVi Design System on the site (YUVI-DESIGN-IMPLEMENT-001)
 
-Status: **variant D accepted by the owner as the basis for integration (2026-12-08, YUVI-DESIGN-INTEGRATION-001); not merged, not in production.**
+Status: **Design System D accepted by the owner as the basis for integration (2026-12-08, YUVI-DESIGN-INTEGRATION-001); it is the only design.
+The unapproved candidates A–C, the `?yv=` switch (`variant.js`) and the variant bar were removed on 2026-12-11 (owner: «Повністю прибери старий
+непогоджений дизайн … не допускай повторного використання старого дизайну на сайті»); they stay only in the Git history. Not merged, not in production.**
+
+Owner source (verbatim, 2026-12-08 21:33Z, Notion SENT-DESIGN-INTEGRATION-001): «Приймаю варіант D як візуальну основу подальшої інтеграції.
+Основна дія екрана — біла кнопка на всю доступну ширину, висота 48 px, текст 16 px, повне заокруглення. Допоміжні кнопки компактні.
+Відступи сторінки 20–24 px. Попередження поки нейтральні, без нового кольору. Використовуй наявну єдину YuVi Design System. Не створюй нову систему.»
 Version and file hashes: `DS_VERSION.json` (`python3 tools/ds_version.py` checks it; `--write` after a DS change).
 
-Owner decisions applied: D is the default; the screen's main action (`.yv-btn--primary`, site `.btn.primary` / `.c-button.primary`) is white,
+Owner decisions applied: D is the only design; the screen's main action (`.yv-btn--primary`, site `.btn.primary` / `.c-button.primary`) is white,
 full width, 48 px, 16 px text, pill; secondary buttons stay compact (44 px, 14 px); page margin 20 px, 24 px from 400 px wide;
 warnings are neutral (`.yv-status--warn`: white text + «!», tokens `--yv-warning` / `--yv-warning-mark`), no new colour.
 
@@ -16,26 +22,24 @@ It is the existing UVT Design System v0.1, not a new one.
 | `components.css` | buttons, fields, select, segmented choice, card, chip, status, note, disclosure, table, list, tab bar, dialog | uvt-core v0.1 `components.css` @ a34730d + additions marked in the file |
 | `icons.js` | small 24×24 stroke icons (shown at 18–20 px); legacy emoji → icon map | from PR #26 (10 DS v0.1 icons + v0.2 candidates) |
 | `nav.js` | shared folder navigation (NAVIGATION-001): `createNav` (one level per screen, «Назад»/«Головна», state and drafts kept) and `flowDiagram` (blocks and lines for real links) | new, CANDIDATE (YUVI-DESIGN-NAVIGATION-001); styles = the last section of `components.css` |
-| `variants.css` | D as the default; A–C only for comparison in the private preview | new |
-| `variant.js` | `?yv=a|b|c|d` switch + small A/B/C/D bar; off by default | new, preview only; deleted after the choice |
+| `variants.css` | Design System D values (white main button, soft shape, page margin 20–24 px) | new; A–C removed 2026-12-11 |
 
 Rules (owner, UVT-CTX-0009): background always black; colours only black, white, gray, blue, green, red; small symbols and icons.
-Blue = links, focus and (in A/C) the one main button; green = success; red = error; a colour always comes with a word.
+Blue = links and focus; green = success; red = error; a colour always comes with a word.
 
-## Variants (D is the default since 2026-12-08; A–C for comparison only)
-| | main button | shape and surfaces |
-|---|---|---|
-| A | blue `#60a5fa`, black text (DS v0.1) | compact: radius 10/6, surfaces `#101010`/`#181818`, border `#292929` |
-| B | white, black text | compact |
-| C | blue | soft: radius 18/12, surfaces `#141414`/`#1f1f1f`, border `#333333` |
-| D | white | soft |
+## Design System D (the only design)
+| main button | shape and surfaces |
+|---|---|
+| white, black text, full width, 48 px, 16 px, pill | soft: radius 18/12, surfaces `#141414`/`#1f1f1f`, border `#333333` |
 
-All four pass `python3 tools/check_design.py` (WCAG contrast for every text/accent pair on every surface + palette guard).
+`python3 tools/check_design.py` checks WCAG contrast for every text/accent pair on every surface, the palette, and that no old design hook
+(variant switch, `?yv=`, light theme, off-palette colours in served pages) comes back on the active site.
 
 ## Reuse in another page or product
 ```html
 <link rel="stylesheet" href="/s/assets/ds/tokens.css">
 <link rel="stylesheet" href="/s/assets/ds/components.css">
+<link rel="stylesheet" href="/s/assets/ds/variants.css">
 <button class="yv-btn yv-btn--primary">Створити</button>
 <input class="yv-input"> <div class="yv-card">…</div> <span class="yv-status yv-status--ok">Готово</span>
 ```
