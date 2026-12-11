@@ -55,3 +55,18 @@ createNav(root, { tree: { id: "", label: "YuVi", children: [
   sessionStorage until the tool calls `ctx.clearDraft()` after saving (passwords and files are never stored).
 - `flowDiagram(rows, links)` draws a line only for a listed link; linked blocks can open their level. The links are also listed as text for screen readers.
 - No framework, no dependency on the site's `core.js`: Workspace and micro products can use the same file.
+
+## APERTURE (DS 0.3.0-aperture.1, YUVI-DESIGN-APERTURE-003/004)
+
+The owner approved the APERTURE visual direction on 2026-12-11 («Ось це вже той дизайн який мені подобається») and asked to apply
+it everywhere with no way back to an earlier design. APERTURE is an evolution of D, not a new design system:
+
+- **Main action** (`.yv-btn--primary`, `.btn.primary`, `.c-button.primary`): black void `#000000`, APERTURE edge
+  `#e2ecfa → #8598b4 → #b5c7df` (1.5 px), faint halo `#9aafd1` at `.09`, white text, 48 px, 16 px, pill. A solid white or blue fill is retired.
+- **Mark** (`aperture-mark.svg`): graphite tile `#25282d` (corner 23/96), black void (radius 33/96), edge 1.7/96, halo. App icons are rendered
+  from it by `tools/aperture_icons.mjs` and locked in `tools/aperture_icons.lock.json`.
+- Kept from D: black background, one screen one level with Back/Home, D surfaces, green/red only for status with a word or symbol,
+  personal settings only inside this palette (a stored style can change the main action's void to a D surface, never its edge or shape).
+- These are the start parameters of the APERTURE-003 demonstration, pending the owner's acceptance on a real iPhone.
+
+Gate: `python3 tools/check_legacy.py` (also inside `node --test tests/design/`); negative proof: `node --test tests/design/aperture_gate.test.mjs`.
