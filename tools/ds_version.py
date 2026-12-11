@@ -4,11 +4,14 @@ each product keeps a pinned copy with DS_VERSION; updates only by its own PR). R
 import hashlib, json, sys
 from pathlib import Path
 DS = Path(__file__).resolve().parent.parent / "s" / "assets" / "ds"
-FILES = ["tokens.css", "components.css", "variants.css", "icons.js"]
-META = {"name": "YuVi Design System", "version": "0.2.0-d.2",
-        "status": "Design System D, accepted by the owner (2026-12-08, YUVI-DESIGN-INTEGRATION-001); the only design of the site; variants A-C removed (LEGACY-REMOVE-001); not merged, not in production",
+FILES = ["tokens.css", "components.css", "variants.css", "icons.js", "aperture-mark.svg"]
+META = {"name": "YuVi Design System", "version": "0.3.0-aperture.1",
+        "status": "Design System D evolved by APERTURE (YUVI-DESIGN-APERTURE-003 approved by the owner 2026-12-11; APERTURE-004: the only design of every YuVi/YAB UI, no way back). Start parameters of the APERTURE-003 demonstration, pending owner acceptance on a real iPhone; not merged, not in production",
         "base": "uvt-core design/yuvi-ds/v0.1 @ a34730d",
-        "decisions": ["D is the only design (white main action, soft shape); A-C removed", "main action: full width, 48 px, 16 px text, pill",
+        "contract": {"main_action": {"fill": "#000000", "edge": ["#e2ecfa", "#8598b4", "#b5c7df"], "edge_width_px": 1.5, "halo": "#9aafd1 @ .09", "text": "#ffffff", "height_px": 48, "font_px": 16, "shape": "pill"},
+                     "mark": {"file": "aperture-mark.svg", "tile": "#25282d", "corner": "23/96", "void": "#000000", "void_radius": "33/96", "edge_width": "1.7/96"},
+                     "kept_from_D": ["one screen one level, Back/Home (NAVIGATION-001)", "black background", "green/red only for status with a word or symbol", "personal settings only inside this palette"]},
+        "decisions": ["APERTURE main action: black void, APERTURE edge, faint halo, white text; the white pill of D 0.2 is retired", "D is the only design family; A-C removed", "main action: full width, 48 px, 16 px text, pill",
                       "secondary buttons compact (44 px, 14 px)", "page margin 20-24 px", "warnings neutral, no new colour"]}
 cur = {**META, "files": {f: hashlib.sha256((DS / f).read_bytes()).hexdigest() for f in FILES}}
 p = DS / "DS_VERSION.json"

@@ -14,19 +14,21 @@
 //   page background  : always black #000000
 //   surfaces         : #000000 #101010 #141414 #181818 #1f1f1f   (backgrounds of sections, cards, grids …)
 //   text             : #ffffff #a3a3a3                           (#767676 is for non-text marks only)
-//   main action      : #ffffff (white, D); #60a5fa (blue) allowed as an accent token — button background / accent token only
-//   on main action   : #000000 text on a blue or white button
+//   main action      : APERTURE (DS 0.3.0, APERTURE-004): black void #000000 with the APERTURE edge, white text. Its fill is fixed by
+//                      the DS; no page style or token can paint it (a solid white or blue main button is the retired design)
+//   accent token     : #8598b4, the APERTURE edge colour, used only for "accent" borders — never a fill
+//   links / focus    : #60a5fa
 //   status           : #4ade80 green, #f87171 red — set by the site's own status components, not by page styles
 //   warning          : neutral text with a symbol, no colour (owner decision 2026-12-08, INTEGRATION-001: no new colour)
 export const SURFACES = ["#000000", "#101010", "#141414", "#181818", "#1f1f1f"];
 export const TEXT = ["#ffffff", "#a3a3a3"];
-export const ACTION = ["#60a5fa", "#ffffff"];
-export const PALETTE = [...new Set([...SURFACES, "#292929", "#333333", ...TEXT, "#767676", ...ACTION, "#4ade80", "#f87171"])];
+export const ACTION = ["#8598b4"];                 // APERTURE: the accent is the edge colour; not a button fill
+export const PALETTE = [...new Set([...SURFACES, "#292929", "#333333", ...TEXT, "#767676", ...ACTION, "#60a5fa", "#4ade80", "#f87171"])];
 export const MIN_TEXT = 4.5, MIN_FONT = 12, TARGET = 44;
 // CSS defaults of Design System D (s/assets/ds/tokens.css + variants.css + app.css): what a component shows when nothing is set.
 // D is the only design since LEGACY-REMOVE-001 (owner decision of 2026-12-08); the comparison variants A–C were removed.
 export const VARIANTS = {
-  d: { card: "#141414", primaryBg: "#ffffff", primaryFg: "#000000" },
+  d: { card: "#141414", primaryBg: "#000000", primaryFg: "#ffffff" },   // APERTURE main action: black void, white text
 };
 const ROOT = { bg: "#000000", fg: "#ffffff", mut: "#a3a3a3" };
 // default font size in px of each text part (app.css); heading/hero titles use clamp(), the smallest value is taken
@@ -65,8 +67,8 @@ function valid(k, v) {
 function checkRoles(type, st, add) {
   const bg = norm(st.background), fg = norm(st.color);
   if (bg != null && valid("background", bg)) {
-    const ok = isButton(type) ? [...SURFACES, ...ACTION] : SURFACES;
-    if (!ok.includes(bg)) add("background", bg, isButton(type) ? "button background must be a surface or the main-action colour" : "background must be black or a dark surface", nearest(bg, ok));
+    const ok = SURFACES;   // APERTURE: no solid white/blue button fill; the main action's fill is fixed by the DS
+    if (!ok.includes(bg)) add("background", bg, isButton(type) ? "button background must be black or a dark surface (APERTURE: no white or blue fill)" : "background must be black or a dark surface", nearest(bg, ok));
   }
   if (fg != null && valid("color", fg)) {
     const ok = isButton(type) ? [...TEXT, "#60a5fa", "#000000"] : TEXT;
@@ -82,7 +84,7 @@ function checkTokens(tokens, add) {
   const want = { bg: ["#000000"], fg: ["#ffffff"], accent: ACTION };
   for (const [k, ok] of Object.entries(want)) {
     const v = norm(tokens[k]); if (v == null || !HEX.test(v)) continue;
-    if (!ok.includes(v)) add(k, v, k === "bg" ? "page background must be black" : k === "fg" ? "page text must be white" : "accent must be blue or white", nearest(v, ok));
+    if (!ok.includes(v)) add(k, v, k === "bg" ? "page background must be black" : k === "fg" ? "page text must be white" : "accent is the APERTURE edge colour", nearest(v, ok));
   }
 }
 
@@ -102,7 +104,7 @@ export function effective(spec, global = null, variant = "d") {
   const V = VARIANTS[variant] || VARIANTS.d;
   const tok = { ...(global?.tokens || {}), ...(spec?.tokens || {}) };
   const rootBg = HEX.test(tok.bg || "") ? norm(tok.bg) : ROOT.bg, rootFg = HEX.test(tok.fg || "") ? norm(tok.fg) : ROOT.fg;
-  const primaryBg = HEX.test(tok.accent || "") ? norm(tok.accent) : V.primaryBg;
+  const primaryBg = V.primaryBg;                                   // APERTURE: tokens cannot repaint the main action
   const parts = [];
   const walk = (list, inh) => (list || []).forEach(c => {
     if (!c || !c.type) return;

@@ -1,7 +1,7 @@
 // YUVI-STUDIO-UI-LEGACY-REMOVE-001 e2e on the synthetic preview (no Supabase, no external hosts).
 // Every state the owner listed is recorded as a series of frames from the first byte on, with every stylesheet and module
 // delayed (slow loading). Each frame is checked in the DOM (no static pre-render text, black background, no variant switch,
-// white main buttons) and afterwards pixel by pixel (legacy_pixels.py: no colour of the retired design in any frame).
+// APERTURE main buttons: black void + APERTURE edge + white text, never a solid white fill — APERTURE-004) and afterwards pixel by pixel (legacy_pixels.py: no colour of the retired design in any frame).
 // Chromium with the iPhone viewport; real Safari is a manual step (list in the PR).
 const { chromium, devices } = require("playwright"); const fs = require("fs");
 const BASE = "http://localhost:8787", OUT = process.env.OUT || "/tmp/legacy", KEY = "sb-zgkrtlpgozqjrmxbksld-auth-token";
@@ -13,10 +13,12 @@ const probe = () => {
   const vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };
   const text = [...document.querySelectorAll("body *")].filter(e => vis(e) && !e.closest(".vh") && e.childNodes.length && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())).map(e => e.textContent.trim()).join(" | ");
   const bodyBg = getComputedStyle(document.body || document.documentElement).backgroundColor, htmlBg = getComputedStyle(document.documentElement).backgroundColor;
-  const prim = [...document.querySelectorAll(".btn.primary, .c-button.primary, .yv-btn--primary")].filter(vis).map(e => getComputedStyle(e).backgroundColor);
+  const prim = [...document.querySelectorAll(".btn.primary, .c-button.primary, .yv-btn--primary")].filter(vis).map(e => { const c = getComputedStyle(e); return { bg: c.backgroundColor, img: c.backgroundImage, fg: c.color }; });
   return { url: location.pathname + location.search, text: text.slice(0, 400), bodyBg, htmlBg, prim, variant: document.documentElement.dataset.yvVariant ?? null, vbar: !!document.querySelector(".yv-vbar") };
 };
 const BLACK = ["rgb(0, 0, 0)", "rgba(0, 0, 0, 0)"];
+// APERTURE-004: the main action is the black void with the APERTURE edge (#e2ecfa = rgb(226, 236, 250)) and white text
+const APERTURE = x => x && x.bg !== "rgb(255, 255, 255)" && /rgb\(0, 0, 0\)/.test(x.img) && /rgb\(226, 236, 250\)/.test(x.img) && x.fg === "rgb(255, 255, 255)";
 (async () => {
   const b = await chromium.launch(); const ext = [];
   const ctxFor = async (mode, token) => {
@@ -35,7 +37,7 @@ const BLACK = ["rgb(0, 0, 0)", "rgba(0, 0, 0, 0)"];
       const d = await T(p.evaluate(probe), 800); const f = `${OUT}/frames/${name}-${String(i).padStart(2, "0")}.png`;
       await T(p.screenshot({ path: f }), 2000); shots.push({ f, ...d }); } catch { /* navigating */ } i++; await p.waitForTimeout(120); } })();
     await act(); await p.waitForLoadState("load").catch(() => {}); await p.waitForTimeout(DELAY * 3 + 800); stop = true; await loop;
-    const bad = shots.filter(s => STATIC_TEXT.test(s.text) || !BLACK.includes(s.bodyBg) && !BLACK.includes(s.htmlBg) || s.prim.some(x => x !== "rgb(255, 255, 255)") || s.variant || s.vbar);
+    const bad = shots.filter(s => STATIC_TEXT.test(s.text) || !BLACK.includes(s.bodyBg) && !BLACK.includes(s.htmlBg) || s.prim.some(x => !APERTURE(x)) || s.variant || s.vbar);
     P(`${name}: ${shots.length} frames, none shows a non-D state`, shots.length >= 3 && bad.length === 0, { bad: bad.slice(0, 3), last: shots.at(-1) && { url: shots.at(-1).url, text: shots.at(-1).text.slice(0, 160) } });
     return shots;
   };
@@ -46,8 +48,8 @@ const BLACK = ["rgb(0, 0, 0)", "rgba(0, 0, 0, 0)"];
   await frames(p, "01-first-load-home", go(p, "/s/"));
   // 2. account page logged out: the sign-in form only in D
   await frames(p, "02-logged-out-account", go(p, "/s/account/"));
-  const form = await p.evaluate(() => { const b = document.querySelector("form .btn.primary"); return b && { bg: getComputedStyle(b).backgroundColor, w: Math.round(b.getBoundingClientRect().width), h: Math.round(b.getBoundingClientRect().height), fs: getComputedStyle(b).fontSize }; });
-  P("02-logged-out-account: sign-in button is D (white, full width, 48 px, 16 px)", form && form.bg === "rgb(255, 255, 255)" && form.h >= 48 && form.fs === "16px" && form.w > 250, form);
+  const form = await p.evaluate(() => { const b = document.querySelector("form .btn.primary"); return b && { bg: getComputedStyle(b).backgroundColor, img: getComputedStyle(b).backgroundImage, fg: getComputedStyle(b).color, w: Math.round(b.getBoundingClientRect().width), h: Math.round(b.getBoundingClientRect().height), fs: getComputedStyle(b).fontSize }; });
+  P("02-logged-out-account: sign-in button is APERTURE (black void, edge, white text, full width, 48 px, 16 px)", form && APERTURE(form) && form.h >= 48 && form.fs === "16px" && form.w > 250, form);
   // 3. refresh
   await frames(p, "03-refresh-account", () => p.reload({ waitUntil: "commit" }));
   // 4. language switch

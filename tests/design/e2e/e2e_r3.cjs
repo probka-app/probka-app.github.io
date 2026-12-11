@@ -161,10 +161,10 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
     const cw = main.clientWidth - parseFloat(getComputedStyle(main).paddingLeft) - parseFloat(getComputedStyle(main).paddingRight);
     const sec = [...document.querySelectorAll("[data-ref=secondary]")].map(x => { const q = x.getBoundingClientRect(), k = getComputedStyle(x); return { h: Math.round(q.height), w: Math.round(q.width), fs: k.fontSize, bg: k.backgroundColor }; });
     const w = document.querySelector("[data-ref=warn]"), wc = getComputedStyle(w), wm = getComputedStyle(w, "::before");
-    return { main: { h: Math.round(r.height), w: Math.round(r.width), cw: Math.round(cw), fs: c.fontSize, radius: parseFloat(c.borderTopLeftRadius), bg: c.backgroundColor, fg: c.color },
+    return { main: { h: Math.round(r.height), w: Math.round(r.width), cw: Math.round(cw), fs: c.fontSize, radius: parseFloat(c.borderTopLeftRadius), bg: c.backgroundColor, img: c.backgroundImage, fg: c.color },
       sec, pad: getComputedStyle(main).paddingLeft, warn: { color: wc.color, mark: wm.content, markColor: wm.color } };
   });
-  P("decision/main action: white, full width, 48 px, 16 px, pill", dec.main.bg === "rgb(255, 255, 255)" && dec.main.fg === "rgb(0, 0, 0)" && dec.main.h === 48 && Math.abs(dec.main.w - dec.main.cw) <= 1 && dec.main.fs === "16px" && dec.main.radius >= 24, dec.main);
+  P("decision/main action: APERTURE (black void, edge, white text), full width, 48 px, 16 px, pill", dec.main.bg !== "rgb(255, 255, 255)" && /rgb\(226, 236, 250\)/.test(dec.main.img) && dec.main.fg === "rgb(255, 255, 255)" && dec.main.h === 48 && Math.abs(dec.main.w - dec.main.cw) <= 1 && dec.main.fs === "16px" && dec.main.radius >= 24, dec.main);
   P("decision/secondary buttons compact (44 px, 14 px, not full width)", dec.sec.length === 2 && dec.sec.every(x => x.h === 44 && x.fs === "14px" && x.w < dec.main.w / 2), { sec: dec.sec });
   P("decision/page margin 24 px at 440 px wide", dec.pad === "24px", { pad: dec.pad });
   P("decision/warning neutral: white text, «!» mark, no new colour", dec.warn.color === "rgb(255, 255, 255)" && /!/.test(dec.warn.mark) && dec.warn.markColor === "rgb(163, 163, 163)", dec.warn);

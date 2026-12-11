@@ -1,6 +1,6 @@
 // PageSpec patches: the only way the editor and text commands change a page.
 // Every op is allowlisted and validated; a patch is bound to the hash of the spec it was made for.
-import { TYPES, STYLE_KEYS, validStyle, safeHref, findComp, LANG } from "./core.js?v=6fc83677bf";
+import { TYPES, STYLE_KEYS, validStyle, safeHref, findComp, LANG } from "./core.js?v=626a446cfe";
 
 export const clone = o => JSON.parse(JSON.stringify(o));
 export const TEXT_PROPS = { hero: ["title", "text"], heading: ["text"], text: ["text"], button: ["text"], card: ["title", "text", "badge"], footer: ["text"], image: ["alt"] };
@@ -11,7 +11,7 @@ export const ADDABLE = {
   text: () => ({ text: { en: "New text", uk: "Новий текст" } }),
   button: () => ({ text: { en: "Button", uk: "Кнопка" }, href: "#" }),
   card: () => ({ title: { en: "Card", uk: "Картка" }, text: { en: "Text", uk: "Текст" } }),
-  image: () => ({ src: "/icon-512.png", alt: { en: "Image", uk: "Зображення" } }),
+  image: () => ({ src: "/icon-512.png?v=ap030", alt: { en: "Image", uk: "Зображення" } }),
   section: () => ({}),
 };
 const TOKEN_KEYS = { accent: "color", bg: "color", fg: "color", radius: [0, 40], font: ["system", "serif", "mono", "rounded"] };

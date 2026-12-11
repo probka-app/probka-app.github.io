@@ -1,0 +1,37 @@
+// APERTURE-004 negative proof: the release gate (tools/check_legacy.py) must FAIL when a retired style is put back on purpose.
+// Each case copies the tracked tree to a temp dir, applies one regression, re-stamps DS_VERSION and the release (so only the
+// targeted rule can catch it, not a stale hash) and expects exit 1. The untouched copy must PASS (control).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync, copyFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+const ROOT = new URL("../..", import.meta.url).pathname;
+const files = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
+function copy() {
+  const d = mkdtempSync(join(tmpdir(), "apgate-"));
+  for (const f of files) { mkdirSync(dirname(join(d, f)), { recursive: true }); copyFileSync(join(ROOT, f), join(d, f)); }
+  return d;
+}
+const edit = (d, f, a, b) => { const p = join(d, f), s = readFileSync(p, "utf8"); assert.ok(s.includes(a), `${f}: ${a}`); writeFileSync(p, s.replace(a, b)); };
+const restamp = d => { for (const t of ["ds_version.py", "release.py"]) spawnSync("python3", [join(d, "tools", t), "--write"]); spawnSync("python3", [join(d, "tools", "ds_version.py"), "--write"]); };
+const gate = d => spawnSync("python3", [join(d, "tools", "check_legacy.py")], { encoding: "utf8" });
+
+test("control: the untouched tree passes the gate", () => { const r = gate(copy()); assert.equal(r.status, 0, r.stdout); });
+const CASES = {
+  "white main action in the DS (D 0.2 pill)": d => edit(d, "s/assets/ds/components.css", "--yv-primary-bg: #000000;", "--yv-primary-bg: #ffffff;"),
+  "blue main action (DS v0.1)": d => edit(d, "s/assets/ds/components.css", "--yv-primary-bg: #000000;", "--yv-primary-bg: var(--yv-action);"),
+  "site button painted by the old accent": d => edit(d, "s/assets/app.css", ".btn.primary { background: linear-gradient", ".btn.primary { background: var(--accent); x: linear-gradient"),
+  "white main button on the 404 page": d => edit(d, "404.html", "background:linear-gradient(#000,#000) padding-box", "background:#fff;x:linear-gradient(#000,#000) padding-box"),
+  "variant switch ?yv= back": d => edit(d, "s/index.html", "</body>", '<a href="?yv=a">A</a></body>'),
+  "light theme back": d => edit(d, "s/assets/app.css", "color-scheme: dark;", "color-scheme: light;"),
+  "retired DS version": d => edit(d, "tools/ds_version.py", '"version": "0.3.0-aperture.1"', '"version": "0.2.0-d.2"'),
+  "icon that is not the APERTURE render": d => copyFileSync(join(d, "favicon-32.png"), join(d, "icon-192.png")),
+  "icon link without a version stamp": d => edit(d, "s/account/index.html", 'href="/apple-touch-icon.png?v=ap030"', 'href="/apple-touch-icon.png"'),
+  "retired colour of the old design": d => edit(d, "s/assets/app.css", "color-scheme: dark;", "color-scheme: dark; --old: #f2c94c;"),
+};
+for (const [name, mutate] of Object.entries(CASES)) test(`negative: ${name} → gate FAILS`, () => {
+  const d = copy(); mutate(d); restamp(d); const r = gate(d);
+  assert.equal(r.status, 1, `gate did not block: ${name}\n${r.stdout}`);
+});

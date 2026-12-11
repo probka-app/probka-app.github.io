@@ -5,6 +5,11 @@ the owner-approved YuVi Design System D (SENT-DESIGN-INTEGRATION-001, 2026-12-08
   * colours of the retired design (old app.css tokens, light theme, the old manifest colour);
   * a served page without the D first paint (black background before any stylesheet);
   * an asset reference without the current release stamp (tools/release.py), which would allow a cached file of an earlier design.
+APERTURE-004 (DS 0.3.0, owner 2026-12-11: «вживемо наскрізьно у все без можливості повернення чи прояву старого дизайну»):
+  * a solid white (or blue/accent) main action: D's white pill is retired, the main action is the APERTURE button;
+  * DS_VERSION other than 0.3.0-aperture.*; served DS files that differ from DS_VERSION (stale copy);
+  * an app icon that is not the APERTURE render (tools/aperture_icons.lock.json), or any retired icon; an icon URL without ?v=.
+Negative proof: tests/design/aperture_gate.test.mjs puts each retired style back into a temp copy and expects this gate to FAIL.
 Run: python3 tools/check_legacy.py   (also run by tests/design/conformance.test.mjs)"""
 import pathlib, re, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -14,6 +19,8 @@ FORBIDDEN = {
     "variant switch": re.compile(r"\?yv=|data-yv-variant|yvVariant|variant\.js|yv-vbar|variantBar"),
     "retired design colour": re.compile(r"#(0b0b0c|f2c94c|f4f3ef|a7a59e|151517|1c1c1f|fafaf7|050507|171715|d7f0cb|2f8a1f)\b", re.I),
     "light theme": re.compile(r'data-theme="light"|prefers-color-scheme:\s*light|color-scheme:\s*light'),
+    "solid white main action (retired D pill)": re.compile(r"--yv-primary-bg:\s*(#fff\b|#ffffff|white|#60a5fa|var\(--yv-action\))|"
+        r"(\.primary|--primary|a\.btn)[^{}]*\{[^}]*background:\s*(#fff\b|#ffffff|white|var\(--accent\))", re.I),
 }
 # allowed on purpose: the owner editor's text command words (patch.js COLORS) may put any colour into a DRAFT (D-06 free editing);
 # approval refuses it (ds/conformance.js) and outside the editor core.js never paints a colour outside the D palette.
@@ -27,8 +34,25 @@ for p in SERVED:
             bad.append(f"{p.relative_to(ROOT)}:{s.count(chr(10), 0, m.start()) + 1}: {what}: {m.group(0)}")
     if p.suffix == ".html" and not re.search(r"background:\s*#000\b|background:#000\b", s):
         bad.append(f"{p.relative_to(ROOT)}: page has no Design System D first paint (inline black background)")
+import hashlib, json
+sha = lambda f: hashlib.sha256(f.read_bytes()).hexdigest()
+ver = json.loads((ROOT / "s/assets/ds/DS_VERSION.json").read_text())
+if not str(ver.get("version", "")).startswith("0.3.0-aperture"): bad.append(f"DS_VERSION {ver.get('version')}: not APERTURE (0.3.0-aperture.*)")
+for f, h in ver.get("files", {}).items():
+    if sha(ROOT / "s/assets/ds" / f) != h: bad.append(f"s/assets/ds/{f}: differs from DS_VERSION (stale or edited copy)")
+lock = json.loads((ROOT / "tools/aperture_icons.lock.json").read_text())
+if sha(ROOT / "s/assets/ds/aperture-mark.svg") != lock["mark_svg"]: bad.append("aperture-mark.svg differs from the icon lock")
+retired = set(lock["retired"].values())
+for png in ROOT.glob("*.png"):
+    h = sha(png)
+    if h in retired: bad.append(f"{png.name}: retired icon (pre-APERTURE)")
+    elif lock["icons"].get(png.name) != h: bad.append(f"{png.name}: not the APERTURE render (tools/aperture_icons.mjs)")
+for p in SERVED:
+    s = p.read_text(encoding="utf-8", errors="replace")
+    for m in re.finditer(r'(?:href|src)"?\s*[:=]\s*"(/(?:icon-[a-z0-9]+|apple-touch-icon|favicon-32)\.png)(\?v=[a-z0-9]+)?"', s):
+        if not m.group(2): bad.append(f"{p.relative_to(ROOT)}: icon {m.group(1)} without ?v= (an old cached icon could stay)")
 r = subprocess.run([sys.executable, str(ROOT / "tools" / "release.py")], capture_output=True, text=True)
 if r.returncode: bad.append("release stamp: " + r.stdout.strip())
 if bad:
     print("legacy check: FAIL\n  " + "\n  ".join(bad)); sys.exit(1)
-print(f"legacy check: PASS ({len(SERVED)} served files; {r.stdout.strip()})")
+print(f"legacy check: PASS ({len(SERVED)} served files; DS {ver['version']}; APERTURE icons {len(lock['icons'])}; {r.stdout.strip()})")

@@ -1,10 +1,41 @@
 {
   "name": "YuVi Design System",
-  "version": "0.2.0-d.2",
-  "status": "Design System D, accepted by the owner (2026-12-08, YUVI-DESIGN-INTEGRATION-001); the only design of the site; variants A-C removed (LEGACY-REMOVE-001); not merged, not in production",
+  "version": "0.3.0-aperture.1",
+  "status": "Design System D evolved by APERTURE (YUVI-DESIGN-APERTURE-003 approved by the owner 2026-12-11; APERTURE-004: the only design of every YuVi/YAB UI, no way back). Start parameters of the APERTURE-003 demonstration, pending owner acceptance on a real iPhone; not merged, not in production",
   "base": "uvt-core design/yuvi-ds/v0.1 @ a34730d",
+  "contract": {
+    "main_action": {
+      "fill": "#000000",
+      "edge": [
+        "#e2ecfa",
+        "#8598b4",
+        "#b5c7df"
+      ],
+      "edge_width_px": 1.5,
+      "halo": "#9aafd1 @ .09",
+      "text": "#ffffff",
+      "height_px": 48,
+      "font_px": 16,
+      "shape": "pill"
+    },
+    "mark": {
+      "file": "aperture-mark.svg",
+      "tile": "#25282d",
+      "corner": "23/96",
+      "void": "#000000",
+      "void_radius": "33/96",
+      "edge_width": "1.7/96"
+    },
+    "kept_from_D": [
+      "one screen one level, Back/Home (NAVIGATION-001)",
+      "black background",
+      "green/red only for status with a word or symbol",
+      "personal settings only inside this palette"
+    ]
+  },
   "decisions": [
-    "D is the only design (white main action, soft shape); A-C removed",
+    "APERTURE main action: black void, APERTURE edge, faint halo, white text; the white pill of D 0.2 is retired",
+    "D is the only design family; A-C removed",
     "main action: full width, 48 px, 16 px text, pill",
     "secondary buttons compact (44 px, 14 px)",
     "page margin 20-24 px",
@@ -12,8 +43,9 @@
   ],
   "files": {
     "tokens.css": "e42172108069f0c65cfbfbecfc60d26d09c8deed9c1266c5c7a380755ba90ae0",
-    "components.css": "b55eee6ed55c11737efc953fbf13a9b499dfc8e29854369ef10bfe10b2de74d1",
-    "variants.css": "4365bf9e6ad4f095b1e25bc89db00b3afde8ac315d484b2a7e85e3ffbca4acdf",
-    "icons.js": "ac59cf889904ae4a149b4b2ef371afd9049f2fe5de56e2d751235f983734e229"
+    "components.css": "a58f0776f46c93c72ee81d16f66f3c213fb90003eb5108c7f6470377e2ef7c57",
+    "variants.css": "7cfd4da76e244ee43b91113103935c9a73200f5049e9500e3d1e60dcd3c30121",
+    "icons.js": "ac59cf889904ae4a149b4b2ef371afd9049f2fe5de56e2d751235f983734e229",
+    "aperture-mark.svg": "228ac4624b4fc13fc83ee78c8ab8aa90b8b4b78a92d6157e414e2101dcfc7f8a"
   }
 }

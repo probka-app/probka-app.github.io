@@ -3,11 +3,14 @@
    «Приймаю варіант D як візуальну основу подальшої інтеграції.»
    D is the ONLY design: white main button, soft shape (radius 18/12, surfaces #141414/#1f1f1f), page margin 20–24 px, gap 12 px.
    The comparison variants A–C and their address switch were removed (LEGACY-REMOVE-001); git history keeps them.
-   Blue stays the colour of links and focus; green/red stay status only; the background is always black. */
+   Blue stays the colour of links and focus; green/red stay status only; the background is always black.
+   APERTURE (DS 0.3.0, YUVI-DESIGN-APERTURE-003/004, owner 2026-12-11: «Ось це вже той дизайн який мені подобається»;
+   «вживемо наскрізьно у все без можливості повернення»): D evolves, it is not replaced. The main action is no longer a solid
+   white fill: it is the black void with the APERTURE edge (#e2ecfa → #8598b4 → #b5c7df) and a faint halo (#9aafd1, .09),
+   white text, 48 px, 16 px, pill. Graphite #25282d is the APERTURE tile surface (icons, app marks). Values are the start
+   parameters of the APERTURE-003 demonstration, pending the owner's acceptance on a real iPhone; not final tokens. */
 :root {
-  --yv-primary-bg: #ffffff;
-  --yv-primary-fg: #000000;
-  --yv-primary-hover: #e6e6e6;
+  /* APERTURE main-action tokens live in components.css (defaults), so a missing variants.css can never show another main action */
   --yv-surface-1: #141414;
   --yv-surface-2: #1f1f1f;
   --yv-border: #333333;
