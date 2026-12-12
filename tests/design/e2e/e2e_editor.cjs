@@ -12,7 +12,8 @@ const ownerInit = seed => `sessionStorage.setItem("pv.mode", JSON.stringify("own
   let dialogs = []; pg.on("dialog", d => { dialogs.push(d.message()); d.accept("R2 e2e"); });
   await pg.goto(`${BASE}/s/`); await pg.waitForSelector(".ed-fab"); await pg.click(".ed-fab"); await pg.waitForSelector(".ed-bar");
   P("editor/opens for synthetic owner", true, {});
-  const bg = () => pg.$eval('[data-cid="hero-account"]', e => getComputedStyle(e).backgroundColor);
+  // APERTURE: the main action's void is --yv-primary-bg (the edge stays); a style changes only the void
+  const bg = () => pg.$eval('[data-cid="hero-account"]', e => { const v = getComputedStyle(e).getPropertyValue("--yv-primary-bg").trim(); return v === "#181818" ? "rgb(24, 24, 24)" : v; });
   const bg0 = await bg();
   await pg.click('[data-cid="hero-account"]'); await pg.waitForSelector(".ed-bar >> text=button");
   await pg.click('.ed-bar .row:has(label:text-is("Фон")) button.sw[title="#181818"]');
@@ -82,13 +83,13 @@ const ownerInit = seed => `sessionStorage.setItem("pv.mode", JSON.stringify("own
   await c3.route("**/*", async rt => { const u = new URL(rt.request().url()); if (!OK.test(u.href)) return rt.abort();
     const res = await fetch(BASE + u.pathname); rt.fulfill({ status: res.status, headers: { "content-type": res.headers.get("content-type") || "text/html" }, body: Buffer.from(await res.arrayBuffer()) }); });
   const p3 = await c3.newPage();
-  const look = () => p3.evaluate(() => { const b = document.querySelector(".c-button.primary"); return [document.documentElement.dataset.yvVariant ?? null, !!document.querySelector(".yv-vbar"), b ? getComputedStyle(b).backgroundColor : null]; });
+  const look = () => p3.evaluate(() => { const b = document.querySelector(".c-button.primary"); return [document.documentElement.dataset.yvVariant ?? null, !!document.querySelector(".yv-vbar"), b ? getComputedStyle(b).backgroundColor + "|" + getComputedStyle(b).backgroundImage : null]; });
   for (const host of ["studio.yuvi.life", "design-r2.yuvi-studio-preview.pages.dev"]) for (const q of ["?yv=a", "?yv=b", "?yv=c"]) {
     await p3.goto(`https://${host}/s/${q}`); await p3.waitForSelector(".c-button.primary"); const v = await look();
-    P(`guard/${host} ${q} -> D only`, v[0] === null && !v[1] && v[2] === "rgb(255, 255, 255)", { variant: v[0], bar: v[1], primaryBg: v[2] });
+    P(`guard/${host} ${q} -> D/APERTURE only`, v[0] === null && !v[1] && /^rgba?\(0, 0, 0(, 0)?\)\|.*rgb\(226, 236, 250\)/.test(v[2] || ""), { variant: v[0], bar: v[1], primaryBg: v[2] });
   }
   await p3.goto(`https://studio.yuvi.life/s/`); await p3.evaluate(() => sessionStorage.setItem("yv.variant", "c")); await p3.reload(); await p3.waitForSelector(".c-button.primary");
-  const sv = await look(); P("guard/a stored old choice is ignored (D only)", sv[0] === null && !sv[1] && sv[2] === "rgb(255, 255, 255)", { v: sv });
+  const sv = await look(); P("guard/a stored old choice is ignored (D only)", sv[0] === null && !sv[1] && /^rgba?\(0, 0, 0(, 0)?\)\|.*rgb\(226, 236, 250\)/.test(sv[2] || ""), { v: sv });
   P("no external requests (editor + legacy)", ext.length === 0, { ext });
   fs.writeFileSync(`${OUT}/e2e_editor.jsonl`, log.map(x => JSON.stringify(x)).join("\n") + "\n");
   console.log(`\n${log.filter(x => x.ok).length}/${log.length} passed`); await b.close();

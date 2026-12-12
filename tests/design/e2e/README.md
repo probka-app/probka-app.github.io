@@ -10,6 +10,7 @@ OUT=/tmp/out node tests/design/e2e/e2e_editor.cjs         # editor, design check
 OUT=/tmp/out node tests/design/e2e/e2e_legacy.cjs         # LEGACY-REMOVE-001: every state frame by frame with slow assets, D only
 python3 tests/design/e2e/legacy_pixels.py /tmp/legacy/frames   # no pixel of a retired-design colour in any frame
 OUT=/tmp/out node tests/design/e2e/e2e_nav.cjs            # NAVIGATION-001: one level per screen on 6 phone sizes, back, home, history, drafts, scheme, a11y
+node --test tests/design/aperture_gate.test.mjs                # APERTURE-004: the gate FAILS on each retired style put back (10 cases + control)
 ```
 
 Micro-product reuse (test copy of Price Guard from PR #33, read-only; engine.js/app.js/style.css byte-identical):

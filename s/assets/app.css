@@ -2,15 +2,17 @@
    Everything visual comes from the shared YuVi Design System: ds/tokens.css (DS v0.1, PROPOSAL, byte copy from uvt-core a34730d)
    and ds/components.css. ds/variants.css holds Design System D, the only design of the site (owner decision 2026-12-08,
    INTEGRATION-001). LEGACY-REMOVE-001: the comparison variants A–C and their address switch were removed; nothing can select them.
+   APERTURE (DS 0.3.0): every main action (.c-button.primary, .btn.primary, .yv-btn--primary) is the black void with the APERTURE
+   edge and white text; --accent can no longer paint it (a stored old accent is ignored at render, see core.js).
    Palette of UVT-CTX-0009 only: black background, white, gray, blue (main action, links, focus), green (success), red (error).
    No light theme: the background is always black. The old site variables (--bg, --fg, --accent …) are kept as aliases of the
    DS tokens, so PageSpec styles, the owner editor and the tools keep working without changes. */
-@import url("ds/tokens.css?v=6fc83677bf");
-@import url("ds/components.css?v=6fc83677bf");
-@import url("ds/variants.css?v=6fc83677bf");
+@import url("ds/tokens.css?v=92c97867bb");
+@import url("ds/components.css?v=92c97867bb");
+@import url("ds/variants.css?v=92c97867bb");
 :root {
   --bg: var(--yv-bg); --fg: var(--yv-text); --mut: var(--yv-text-2); --line: var(--yv-border); --card: var(--yv-surface-1); --field: var(--yv-surface-1);
-  --accent: var(--yv-primary-bg); --accent-fg: var(--yv-primary-fg); --ok: var(--yv-success); --warn: var(--yv-warning-mark); --bad: var(--yv-danger);
+  --accent: var(--yv-ap-edge-2); --accent-fg: var(--yv-primary-fg); --ok: var(--yv-success); --warn: var(--yv-warning-mark); --bad: var(--yv-danger);
   --radius: var(--yv-radius); --font: var(--yv-font); --pad: var(--yv-page-pad); --gap: var(--yv-gap);
   color-scheme: dark;
 }
@@ -70,9 +72,10 @@ h3 { font-size: var(--yv-fs-m); font-weight: 600; margin: var(--yv-s5) 0 var(--y
 .badge.warn::before { background: var(--yv-text-2); }
 .c-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--yv-s2); min-height: var(--yv-target); padding: 0 var(--yv-s5); border-radius: var(--yv-radius); text-decoration: none;
   border: 1px solid var(--line); background: var(--card); font-size: var(--yv-fs-s); font-weight: 600; transition: background var(--yv-motion); }
-.c-button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent);
+.c-button.primary { background: linear-gradient(var(--yv-primary-bg), var(--yv-primary-bg)) padding-box, var(--yv-ap-edge) border-box; color: var(--yv-primary-fg);
+  border: var(--yv-ap-edge-w) solid transparent; box-shadow: var(--yv-ap-glow);
   display: flex; width: 100%; min-height: var(--yv-main-h); font-size: var(--yv-main-fs); border-radius: var(--yv-pill); }
-.c-button.primary:hover { background: var(--yv-primary-hover); border-color: var(--yv-primary-hover); }
+.c-button.primary:hover { --yv-primary-bg: var(--yv-primary-hover); }
 .c-image img { border-radius: var(--radius); width: 100%; }
 .c-footer { color: var(--mut); font-size: var(--yv-fs-xs); padding: var(--yv-s5) 0; border-top: 1px solid var(--line); margin-top: var(--yv-s6); }
 .sh-s { box-shadow: 0 1px 3px rgba(0,0,0,.25); } .sh-m { box-shadow: 0 6px 18px rgba(0,0,0,.3); } .sh-l { box-shadow: 0 16px 40px rgba(0,0,0,.4); }
@@ -95,9 +98,10 @@ h3 { font-size: var(--yv-fs-m); font-weight: 600; margin: var(--yv-s5) 0 var(--y
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--yv-s2); min-height: var(--yv-target); border-radius: var(--yv-radius); border: 1px solid var(--line);
   background: var(--card); padding: 0 var(--yv-s4); font-size: var(--yv-fs-s); font-weight: 500; text-decoration: none; transition: background var(--yv-motion); }
 .btn:hover { background: var(--yv-surface-2); }
-.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600;
+.btn.primary { background: linear-gradient(var(--yv-primary-bg), var(--yv-primary-bg)) padding-box, var(--yv-ap-edge) border-box; color: var(--yv-primary-fg);
+  border: var(--yv-ap-edge-w) solid transparent; box-shadow: var(--yv-ap-glow); font-weight: 600;
   display: flex; width: 100%; min-height: var(--yv-main-h); font-size: var(--yv-main-fs); border-radius: var(--yv-pill); }
-.btn.primary:hover { background: var(--yv-primary-hover); border-color: var(--yv-primary-hover); }
+.btn.primary:hover { --yv-primary-bg: var(--yv-primary-hover); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .tool > .btn:last-child { margin-top: var(--yv-s4); }
 .err { color: var(--bad); font-size: var(--yv-fs-s); margin: var(--yv-s2) 0 0; }

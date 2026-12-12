@@ -6,17 +6,26 @@
    on cards it falls to 4.06-4.19:1. Labels, placeholders and footers use --yv-text-2 (>= 6.5:1 on every surface).
    Every interactive element, including segmented labels, is at least 44 x 44 px.
    Semantic roles added here so a variant can change them in one place:
-     --yv-primary-bg / --yv-primary-fg  the one main button per screen (DS v0.1: blue with black text)
+     --yv-primary-bg / --yv-primary-fg  the one main button per screen (DS 0.3 APERTURE: black void, APERTURE edge, white text)
      --yv-control-line                  edges of inputs and controls (needs >= 3:1, WCAG 1.4.11) */
 :root {
-  --yv-primary-bg: var(--yv-action);
-  --yv-primary-fg: var(--yv-on-action);
-  --yv-primary-hover: #7cb5fb;
+  --yv-primary-bg: #000000;      /* APERTURE: black void, never a solid white fill */
+  --yv-primary-fg: #ffffff;      /* white text on the main action (18.1:1+) */
+  --yv-primary-hover: #101010;
+  --yv-ap-graphite: #25282d;     /* APERTURE tile surface */
+  --yv-ap-edge-1: #e2ecfa;
+  --yv-ap-edge-2: #8598b4;       /* darkest edge stop: 7.15:1 on black (WCAG 1.4.11 needs 3:1) */
+  --yv-ap-edge-3: #b5c7df;
+  --yv-ap-halo: #9aafd1;
+  --yv-ap-edge: linear-gradient(160deg, var(--yv-ap-edge-1), var(--yv-ap-edge-2) 52%, var(--yv-ap-edge-3));
+  --yv-ap-edge-w: 1.5px;
+  --yv-ap-glow: 0 0 14px rgba(154, 175, 209, .09);
   --yv-control-line: var(--yv-text-3);
   --yv-card-pad: var(--yv-s3);
   --yv-page-pad: var(--yv-s4);
   --yv-gap: var(--yv-s2);
-  /* owner 2026-12-08 (INTEGRATION-001): the screen's main action is a white full-width pill, 48 px high, 16 px text;
+  /* owner 2026-12-08 (INTEGRATION-001): the screen's main action is a full-width pill, 48 px high, 16 px text (its fill is black
+     with the APERTURE edge since DS 0.3.0, APERTURE-004 — never a solid white fill);
      secondary buttons stay compact (44 px, 14 px). Warnings stay neutral: text colour + symbol, no new colour. */
   --yv-main-h: 48px;
   --yv-main-fs: var(--yv-fs-m);
@@ -41,9 +50,12 @@
   background: var(--yv-surface-1); color: var(--yv-text); font: inherit; font-size: var(--yv-fs-s); font-weight: 500; text-decoration: none;
   cursor: pointer; transition: background var(--yv-motion), border-color var(--yv-motion); -webkit-tap-highlight-color: transparent; }
 .yv-btn:hover { background: var(--yv-surface-2); }
-.yv-btn--primary { background: var(--yv-primary-bg); border-color: var(--yv-primary-bg); color: var(--yv-primary-fg); font-weight: 600;
+.yv-btn--primary { background: linear-gradient(var(--yv-primary-bg), var(--yv-primary-bg)) padding-box, var(--yv-ap-edge) border-box;
+  border: var(--yv-ap-edge-w) solid transparent; box-shadow: var(--yv-ap-glow); color: var(--yv-primary-fg); font-weight: 600;
   width: 100%; min-height: var(--yv-main-h); font-size: var(--yv-main-fs); border-radius: var(--yv-pill); }
-.yv-btn--primary:hover { background: var(--yv-primary-hover); border-color: var(--yv-primary-hover); }
+/* APERTURE: hover/active only deepen the void; the edge stays. Focus keeps the shared ring (box-shadow) on top of the glow. */
+.yv-btn--primary:hover { --yv-primary-bg: var(--yv-primary-hover); }
+.yv-btn--primary:focus-visible { box-shadow: var(--yv-focus), var(--yv-ap-glow); }
 .yv-btn[disabled] { background: var(--yv-surface-1); border-color: var(--yv-border); color: var(--yv-text-2); font-weight: 500; cursor: not-allowed; }
 .yv-btn--icon { padding: 0; width: var(--yv-target); }
 .yv-btn--block { width: 100%; }

@@ -12,8 +12,8 @@ export const CFG = {
 const SESSION_KEY = "sb-zgkrtlpgozqjrmxbksld-auth-token";               // shared with the current site (same origin)
 
 // ---------- small utils
-import { iconSvg, EMOJI } from "./ds/icons.js?v=6fc83677bf";
-import { PALETTE, ACTION, TEXT } from "./ds/conformance.js?v=6fc83677bf";
+import { iconSvg, EMOJI } from "./ds/icons.js?v=92c97867bb";
+import { PALETTE, ACTION, TEXT, SURFACES } from "./ds/conformance.js?v=92c97867bb";
 // YuVi DS icon as an element (fixed SVG strings from ds/icons.js only; never user text)
 export function icon(name) { const s = document.createElement("span"); s.innerHTML = iconSvg(name); return s.firstChild; }
 // a card icon from content: a known legacy emoji becomes the matching small DS icon, anything else stays short text
@@ -166,6 +166,11 @@ function applyStyle(el, st = {}, typeSt = {}, editing = false) {
   for (const [k, v] of Object.entries(s)) {
     if (!validStyle(k, v)) continue;
     if (!editing && STYLE_KEYS[k] === "color" && !inD(v)) continue;
+    // APERTURE-004: a stored style can never bring back a solid white/blue button. The main action keeps its APERTURE edge, halo
+    // and pill: a background only changes its void (--yv-primary-bg), and outside the editor only to a D surface.
+    const isBtn = el.classList?.contains("c-button"), isMain = isBtn && el.classList.contains("primary");
+    if (isMain && k === "background") { if (editing || SURFACES.includes(String(v).toLowerCase())) el.style.setProperty("--yv-primary-bg", v); continue; }
+    if (!editing && (isBtn && k === "background" && !SURFACES.includes(String(v).toLowerCase()) || isMain && (k === "border" || k === "radius"))) continue;
     if (k === "color") el.style.color = v;
     else if (k === "background") el.style.background = v;
     else if (k === "fontSize") el.style.fontSize = v + "px";

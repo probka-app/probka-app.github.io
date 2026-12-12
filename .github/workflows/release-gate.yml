@@ -1,0 +1,30 @@
+# APERTURE-004 ACCEPTANCE-001: release gate as a GitHub check (public repository: standard runners, no charge).
+# It reports on every pull request and every push. It does NOT by itself stop GitHub Pages from publishing `main`:
+# Pages here builds straight from the branch. Making it mandatory needs an owner setting (see README «Release gate»):
+# Settings → Pages → Source: GitHub Actions (then pages-gated.yml publishes only after this gate), or a required check on main.
+name: release-gate
+on:
+  pull_request: {}
+  push: { branches: [main] }
+  workflow_dispatch: {}
+permissions: { contents: read }
+concurrency: { group: "release-gate-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with: { node-version: 22 }
+      - name: Legacy / APERTURE gate (served tree)
+        run: python3 tools/check_legacy.py
+      - name: Design palette and contrast
+        run: python3 tools/check_design.py
+      - name: DS version file is current
+        run: python3 tools/ds_version.py
+      - name: Release stamps
+        run: python3 tools/release.py
+      - name: Gate unit tests incl. negative cases
+        run: node --test tests/design/*.test.mjs

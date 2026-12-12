@@ -1,6 +1,6 @@
 // Technology catalog cards for the owner cabinet (private catalog in owner_kv "uvt.catalog.v1").
 // D-01c: the public catalog page and the R1 tool self-tests are retired from the active site (D-01, D-05).
-import { h, t, L, BASE, ownerKV, glyph } from "../core.js?v=6fc83677bf";
+import { h, t, L, BASE, ownerKV, glyph } from "../core.js?v=92c97867bb";
 
 export const STATUS = {
   site: ["ok", "Works on this site", "Працює на сайті"], local: ["ok", "Verified locally", "Перевірено локально"],

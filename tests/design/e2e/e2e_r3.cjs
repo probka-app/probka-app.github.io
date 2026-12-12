@@ -9,7 +9,7 @@ const home = JSON.parse(fs.readFileSync(__dirname + "/../../../s/specs/home.json
 const withBtn = (style, props = {}) => { const s = structuredClone(home); const b = s.components[0].children[0]; b.style = style; Object.assign(b.props, props); return s; };
 const CASES = {
   ce1: { ...withBtn({ background: "#ffffff" }, { variant: undefined }), typeStyles: { button: { color: "#ffffff" } } },   // audit: white text (type level) on white (element)
-  ce2: withBtn({ background: "#101010" }),                                                                                   // audit: primary on #101010, inherited black text
+  ce2: withBtn({ background: "#101010", color: "#000000" }),                                                                 // audit: primary on #101010 with black text (APERTURE text is white; a stored black one must be refused)
   ce3: withBtn({ fontSize: 8, minHeight: 1, hidden: true }),                                                                 // audit: tiny, flat, hidden protected sign-in link
 };
 const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "{}"));
@@ -69,10 +69,11 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
 
   // a global change that is fine here (account has no buttons) but breaks another page is refused
   await p.click('[aria-label="deselect"]').catch(() => {});
-  await p.fill(".ed-bar textarea", "всі кнопки білі на всіх сторінках"); await p.click('.ed-bar button:has-text("Виконати")'); await p.click('.ed-bar button:has-text("Прийняти")'); await p.waitForTimeout(1300);
+  // APERTURE: black text on the black main action breaks home (the old white-on-white case no longer exists)
+  await p.fill(".ed-bar textarea", "всі кнопки чорні на всіх сторінках"); await p.click('.ed-bar button:has-text("Виконати")'); await p.click('.ed-bar button:has-text("Прийняти")'); await p.waitForTimeout(1300);
   await p.click('.ed-bar button:has-text("Затвердити версію")'); await p.waitForTimeout(400);
   let list = await p.locator(".ed-conf li").allInnerTexts();
-  P("global/approval checks every page it reaches (home breaks)", /Не затверджено/.test(await p.locator("[data-status]").innerText()) && list.some(x => x.startsWith("home")), { list: list.slice(0, 4) });
+  P("global/approval checks every page it reaches (home breaks)", /Не затверджено/.test(await p.locator("[data-status]").innerText()) && list.some(x => x.startsWith("home")), { list: list.slice(0, 4), status: await p.locator("[data-status]").innerText(), bar: (await p.locator(".ed-bar").innerText()).slice(0, 300) });
   s = await kv(p); P("global/refused approval changed nothing", !("uvt.global" in s) && !(s["uvt.page.account"]?.approved), {});
   await p.click('[aria-label="undo"]'); await p.waitForTimeout(1300);
 
@@ -135,10 +136,11 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
   const draftHome = withBtn({ background: "#181818", color: "#ffffff" });
   const c6 = await mk({ "uvt.page.home": { versions: [], approved: null, draft: draftHome } });
   p = await open(c6, "/s/"); await p.waitForTimeout(200);
-  const bgBtn = () => p.$eval('[data-cid="hero-account"]', e => getComputedStyle(e).backgroundColor);
+  // APERTURE: the main action's void is --yv-primary-bg (the edge stays); a draft/approved surface changes only the void
+  const bgBtn = () => p.$eval('[data-cid="hero-account"]', e => getComputedStyle(e).getPropertyValue("--yv-primary-bg").trim());
   const outside = await bgBtn(), fab = await p.locator(".ed-fab").innerText();
   await edit(p); const inside = await bgBtn();
-  P("draft/page draft shown only in the editor; the button says a draft waits", outside === "rgb(255, 255, 255)" && inside === "rgb(24, 24, 24)" && /чернетка/.test(fab), { outside, inside, fab });
+  P("draft/page draft shown only in the editor; the button says a draft waits", outside === "#000000" && inside === "#181818" && /чернетка/.test(fab), { outside, inside, fab });
   await p.click('[data-cid="hero-account"]');
   await p.evaluate(() => { window.YS_EDITOR.busy = true; });
   const before = await p.evaluate(() => JSON.stringify(window.YS_EDITOR.spec));
@@ -150,7 +152,7 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
   s = await kv(p);
   P("snapshot/approval writes exactly the checked draft", s["uvt.page.home"]?.approved === 1 && JSON.stringify(s["uvt.page.home"].versions[0].spec) === JSON.stringify(draftHome), {});
   await p.click(".ed-fab"); await p.waitForTimeout(200);
-  P("draft/after approval the page shows it outside the editor", (await bgBtn()) === "rgb(24, 24, 24)" && !/чернетка/.test(await p.locator(".ed-fab").innerText()), {});
+  P("draft/after approval the page shows it outside the editor", (await bgBtn()) === "#181818" && !/чернетка/.test(await p.locator(".ed-fab").innerText()), {});
   await c6.close();
   const c7 = await b.newContext({ viewport: { width: 440, height: 956 }, deviceScaleFactor: 2, locale: "uk-UA" }); p = await c7.newPage();
   c7.on("request", r => { const u = new URL(r.url()); if (u.host !== "localhost:8787" && !["data:", "blob:"].includes(u.protocol)) ext.push(r.url()); });
@@ -161,10 +163,10 @@ const kv = p => p.evaluate(() => JSON.parse(sessionStorage.getItem("pv.kv") || "
     const cw = main.clientWidth - parseFloat(getComputedStyle(main).paddingLeft) - parseFloat(getComputedStyle(main).paddingRight);
     const sec = [...document.querySelectorAll("[data-ref=secondary]")].map(x => { const q = x.getBoundingClientRect(), k = getComputedStyle(x); return { h: Math.round(q.height), w: Math.round(q.width), fs: k.fontSize, bg: k.backgroundColor }; });
     const w = document.querySelector("[data-ref=warn]"), wc = getComputedStyle(w), wm = getComputedStyle(w, "::before");
-    return { main: { h: Math.round(r.height), w: Math.round(r.width), cw: Math.round(cw), fs: c.fontSize, radius: parseFloat(c.borderTopLeftRadius), bg: c.backgroundColor, fg: c.color },
+    return { main: { h: Math.round(r.height), w: Math.round(r.width), cw: Math.round(cw), fs: c.fontSize, radius: parseFloat(c.borderTopLeftRadius), bg: c.backgroundColor, img: c.backgroundImage, fg: c.color },
       sec, pad: getComputedStyle(main).paddingLeft, warn: { color: wc.color, mark: wm.content, markColor: wm.color } };
   });
-  P("decision/main action: white, full width, 48 px, 16 px, pill", dec.main.bg === "rgb(255, 255, 255)" && dec.main.fg === "rgb(0, 0, 0)" && dec.main.h === 48 && Math.abs(dec.main.w - dec.main.cw) <= 1 && dec.main.fs === "16px" && dec.main.radius >= 24, dec.main);
+  P("decision/main action: APERTURE (black void, edge, white text), full width, 48 px, 16 px, pill", dec.main.bg !== "rgb(255, 255, 255)" && /rgb\(226, 236, 250\)/.test(dec.main.img) && dec.main.fg === "rgb(255, 255, 255)" && dec.main.h === 48 && Math.abs(dec.main.w - dec.main.cw) <= 1 && dec.main.fs === "16px" && dec.main.radius >= 24, dec.main);
   P("decision/secondary buttons compact (44 px, 14 px, not full width)", dec.sec.length === 2 && dec.sec.every(x => x.h === 44 && x.fs === "14px" && x.w < dec.main.w / 2), { sec: dec.sec });
   P("decision/page margin 24 px at 440 px wide", dec.pad === "24px", { pad: dec.pad });
   P("decision/warning neutral: white text, «!» mark, no new colour", dec.warn.color === "rgb(255, 255, 255)" && /!/.test(dec.warn.mark) && dec.warn.markColor === "rgb(163, 163, 163)", dec.warn);

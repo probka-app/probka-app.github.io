@@ -1,0 +1,19 @@
+{
+ "what": "APERTURE app icons rendered by tools/aperture_icons.mjs from s/assets/ds/aperture-mark.svg (DS 0.3.0, APERTURE-004)",
+ "mark_svg": "228ac4624b4fc13fc83ee78c8ab8aa90b8b4b78a92d6157e414e2101dcfc7f8a",
+ "icons": {
+  "apple-touch-icon.png": "02e319729c6966922fa35541bf95bcdb9080426c64d8b9764ecf1d4fead950f4",
+  "favicon-32.png": "77abe6f5ce507cc3c9ead5c9988d785ad462ea3e1c88a57754c3aee0fece63ff",
+  "icon-192.png": "ecfb2149048993a3e44971cc4ccb976045356a66718f6876d8da2d1702f43875",
+  "icon-512.png": "5edf643544921c2d0dcba8b561d8968e3a1231ab46d664e1b538d8dfda58dc3c",
+  "icon-maskable.png": "d6c951bc45a985355c71adf246e69deceda2374622fb208ba1bc144fa27dc06f"
+ },
+ "retired": {
+  "apple-touch-icon.png": "a489c26cea63105d5ba298b684d82f803023019ed55343a9e355557f0e0573ab",
+  "favicon-32.png": "2ae27f2cea50e1fbf9ba188bcbbb43201da56f94cc03cb660c8090a1d0a8f723",
+  "icon-192.png": "52434205b8099950bac0ef4709dbe6d683c92520bb4756c90f526bf3215b8081",
+  "icon-512.png": "c3782b2b981c9bae7b2885777bc71a408c667b693c212387b8a731888e136083",
+  "icon-maskable.png": "f9eed8f9428eaf066ff11b71cd06bb98eb01af2e794d1f418f7e1681a9581d69"
+ },
+ "retired_note": "blue-purple gradient icons of the earlier site (before APERTURE); kept in git history and the project archive only"
+}

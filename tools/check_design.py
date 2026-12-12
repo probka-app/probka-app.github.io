@@ -7,7 +7,8 @@ from pathlib import Path
 
 DS = Path(__file__).resolve().parent.parent / "s" / "assets"
 tok = dict(re.findall(r"--(yv-[a-z0-9-]+):\s*(#[0-9a-fA-F]{6})", (DS / "ds/tokens.css").read_text()))
-tok.update({"yv-primary-bg": tok["yv-action"], "yv-primary-fg": tok["yv-on-action"]})
+# APERTURE (DS 0.3.0): the main-action and edge tokens are defaults in components.css
+tok.update(re.findall(r"--(yv-[a-z0-9-]+):\s*(#[0-9a-fA-F]{6})", (DS / "ds/components.css").read_text().split("}")[0]))
 var_css = (DS / "ds/variants.css").read_text()
 
 def block(sel):
@@ -32,18 +33,19 @@ SURF = ("yv-bg", "yv-surface-1", "yv-surface-2")
 RULES = [*[(t, s, 4.5) for t in ("yv-text", "yv-text-2", "yv-action", "yv-success", "yv-danger") for s in SURF],
          ("yv-text-3", "yv-bg", 4.5),                      # small labels / footer: on black only
          ("yv-primary-fg", "yv-primary-bg", 4.5),          # main button text
-         ("yv-primary-bg", "yv-bg", 3.0),                  # main button edge on the page (WCAG 1.4.11)
+         ("yv-ap-edge-2", "yv-bg", 3.0),                   # APERTURE: darkest edge stop of the main button on the page (WCAG 1.4.11)
          ("yv-text-3", "yv-surface-1", 3.0),               # control edges inside cards (WCAG 1.4.11)
          ("yv-action", "yv-bg", 3.0)]                      # focus ring
 bad = 0
-for v in "abcd":
+for v in "d":   # D (with APERTURE) is the only design
     t = {**tok, **block(None), **block(v)}
     for f, b, m in RULES:
         r = ratio(t[f], t[b]); ok = r >= m; bad += not ok
         print(f"{v.upper()} {'ok ' if ok else 'BAD'} {f:14s} {t[f]} on {b:13s} {t[b]} {r:5.2f}:1 (min {m})")
 
 PALETTE = {"#000000", "#ffffff", "#101010", "#141414", "#181818", "#1f1f1f", "#292929", "#333333", "#a3a3a3", "#767676",
-           "#e6e6e6", "#7cb5fb", "#60a5fa", "#4ade80", "#f87171"}
+           "#7cb5fb", "#60a5fa", "#4ade80", "#f87171",
+           "#25282d", "#e2ecfa", "#8598b4", "#b5c7df", "#9aafd1"}   # APERTURE (DS 0.3.0): graphite tile, edge stops, halo
 for f in ("app.css", "ds/tokens.css", "ds/components.css", "ds/variants.css"):
     for h in re.findall(r"#[0-9a-fA-F]{6}\b", (DS / f).read_text()):
         if h.lower() not in PALETTE:

@@ -16,7 +16,7 @@ test("old gold / light-theme tokens are reported with a palette fix, not changed
   const before = JSON.stringify(g);
   const r = checkSpec({ components: [] }, g);
   assert.equal(JSON.stringify(g), before, "input is not mutated");
-  assert.deepEqual(r.map(x => [x.key, x.fix.value]).sort(), [["accent", "#60a5fa"], ["bg", "#000000"], ["fg", "#ffffff"]].sort());
+  assert.deepEqual(r.map(x => [x.key, x.fix.value]).sort(), [["accent", "#8598b4"], ["bg", "#000000"], ["fg", "#ffffff"]].sort());
   assert.ok(r.every(x => x.fix.op === "token" && x.fix.global === true));
 });
 
@@ -26,7 +26,7 @@ test("audit HIGH-2 cases are refused: white grid background, blue headings, deco
   assert.deepEqual(keys, ["all card (all pages):border", "all grid (all pages):background", "all heading (all pages):color"]);
 });
 
-test("element styles: off-palette and low contrast are found; the main button may be blue or white", () => {
+test("element styles: off-palette and low contrast are found; APERTURE-004: a white or blue button fill is refused", () => {
   const spec = { components: [
     { id: "t1", type: "text", style: { color: "#767676" } },                       // label gray as body text on a card: 4.06:1
     { id: "t2", type: "text", style: { color: "#ec4899" } },                       // pink
@@ -35,7 +35,7 @@ test("element styles: off-palette and low contrast are found; the main button ma
     { id: "b2", type: "button", style: { background: "#60a5fa", color: "#000000" } },
     { id: "h1", type: "heading", style: { color: "#a3a3a3", background: "#101010" } } ] };
   const ids = checkSpec(spec).map(x => x.fix.id + ":" + x.key).sort();
-  assert.deepEqual(ids, ["s1:background", "t1:color", "t2:color", "t3:color"]);
+  assert.deepEqual(ids, ["b1:background", "b2:background", "s1:background", "t1:color", "t2:color", "t3:color"]);
 });
 
 test("every suggested fix is itself conformant", () => {
@@ -71,38 +71,49 @@ function fixAll(spec, global, opts) {          // the editor's «Виправи�
 
 test("audit counterexample 1: white type-level text + white element background (1:1) is refused", () => {
   const spec = { typeStyles: { button: { color: "#ffffff" } }, components: [{ id: "b", type: "button", style: { background: "#ffffff" } }] };
-  const r = checkSpec(spec);
-  assert.ok(r.some(x => x.key === "contrast" && /1\.00:1/.test(x.value)), JSON.stringify(r));
+  const r = checkSpec(spec);   // APERTURE-004: the white fill itself is refused first (no solid white button), then fixed to a surface
+  assert.ok(r.some(x => x.key === "background" && x.value === "#ffffff") || r.some(x => x.key === "contrast" && /1\.00:1/.test(x.value)), JSON.stringify(r));
   assert.deepEqual(fixAll(spec).left, []);
 });
 
-test("audit counterexample 2: primary button on #101010 without a colour inherits black text (1.10:1) and is refused", () => {
+test("audit counterexample 2 (APERTURE): a primary button on #101010 without a colour keeps the APERTURE white text", () => {
+  // DS 0.2 inherited black text here (1.10:1). APERTURE's main action text is white, so the same draft has no contrast conflict.
   const spec = { components: [{ id: "p", type: "button", props: { variant: "primary", href: "#" }, style: { background: "#101010" } }] };
-  const r = checkSpec(spec);
-  assert.ok(r.some(x => x.key === "contrast" && /#000000 on #101010 = 1\.10:1/.test(x.value)), JSON.stringify(r));
-  const { spec: fixed, left } = fixAll(spec); assert.deepEqual(left, []);
-  assert.equal(fixed.components[0].style.color, "#ffffff");
+  assert.deepEqual(checkSpec(spec).filter(x => x.key === "contrast"), []);
+  const black = { components: [{ id: "p", type: "button", props: { variant: "primary", href: "#" }, style: { background: "#101010", color: "#000000" } }] };
+  assert.ok(checkSpec(black).some(x => x.key === "contrast" && /#000000 on #101010 = 1\.10:1/.test(x.value)));
+  const { spec: fixed, left } = fixAll(black); assert.deepEqual(left, []); assert.equal(fixed.components[0].style.color, "#ffffff");
 });
 
 test("inheritance: a white button background from the global design with no text colour shows inherited white text", () => {
   const g = { typeStyles: { button: { background: "#ffffff" } } };
   const r = checkSpec({ components: [{ id: "b", type: "button", props: { href: "#" } }] }, g);
-  assert.ok(r.some(x => x.key === "contrast" && x.fix?.op === "typeStyle" && x.fix.global && x.fix.key === "color"), JSON.stringify(r));
+  // APERTURE-004: the global white button fill is refused in the global design and fixed there (not per page)
+  assert.ok(r.some(x => x.key === "background" && x.fix?.op === "typeStyle" && x.fix.global && x.fix.value !== "#ffffff"), JSON.stringify(r));
+  assert.deepEqual(fixAll({ components: [{ id: "b", type: "button", props: { href: "#" } }] }, g).left, []);
 });
 
 test("inheritance: a container's text colour reaches its heading and button; fixed in the container", () => {
   const spec = { components: [{ id: "s", type: "section", style: { background: "#1f1f1f", color: "#a3a3a3" }, children: [{ id: "h", type: "heading" }, { id: "b", type: "button", props: { href: "#" }, style: { background: "#ffffff" } }] }] };
   const r = checkSpec(spec);
-  assert.ok(r.some(x => x.where.includes("“b”") && x.key === "contrast"), "button inherits #a3a3a3 onto white");
+  assert.ok(r.some(x => x.where.includes("“b”")), "the white button fill (APERTURE-004) / #a3a3a3 on white is refused");
   assert.ok(!r.some(x => x.where.includes("“h”")), "heading #a3a3a3 on #1f1f1f is fine");
   assert.deepEqual(fixAll(spec).left, []);
 });
 
-test("Design System D only: white text on the white main button is caught (LEGACY-REMOVE-001: variants A-C removed)", () => {
-  const r = checkSpec({ components: [{ id: "p", type: "button", props: { variant: "primary", href: "#" }, style: { color: "#ffffff" } }] });
+test("APERTURE (D 0.3) only: black text on the black main button is caught; white text is the default", () => {
+  assert.deepEqual(checkSpec({ components: [{ id: "p", type: "button", props: { variant: "primary", href: "#" }, style: { color: "#ffffff" } }] }), []);
+  const r = checkSpec({ components: [{ id: "p", type: "button", props: { variant: "primary", href: "#" }, style: { color: "#000000" } }] });
   const c = r.filter(x => x.key === "contrast");
-  assert.equal(c.length, 1); assert.match(c[0].value, /\(variant D\)$/, "white on white 1:1 in D; no other variant is checked");
-  assert.equal(c[0].fix.value, "#000000");
+  assert.equal(c.length, 1); assert.match(c[0].value, /\(variant D\)$/, "black on black 1:1; no other variant is checked");
+  assert.equal(c[0].fix.value, "#ffffff");
+});
+
+test("APERTURE-004: a stored old accent (white, blue, gold) is refused at approval and fixed to the APERTURE edge colour", () => {
+  for (const accent of ["#ffffff", "#60a5fa", "#f2c94c"]) {
+    const r = checkSpec({ components: [] }, { tokens: { accent } });
+    assert.deepEqual(r.map(x => [x.key, x.fix.value]), [["accent", "#8598b4"]], accent);
+  }
 });
 
 test("audit counterexample 3: fontSize 8, minHeight 1 and hidden protected function are refused; allowed drafts stay allowed", () => {
