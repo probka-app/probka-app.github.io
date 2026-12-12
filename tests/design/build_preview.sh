@@ -15,7 +15,7 @@ git archive "$commit" | tar -x -C "$site"
 gate_tools=$(mktemp -d); cp -R "$site/tools/." "$gate_tools/"
 python3 "$site/tools/check_legacy.py" || { echo "build_preview: commit $commit FAILS the release gate; no ZIP"; exit 1; }
 mkdir -p "$site/preview"; cp "$site"/tests/design/preview/* "$site/preview/"
-rm -rf "$site/supabase" "$site/tools" "$site/tests" "$site/CNAME" "$site/README.md"
+rm -rf "$site/supabase" "$site/tools" "$site/tests" "$site/.github" "$site/CNAME" "$site/README.md"
 cdn='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js'
 n=$(grep -c "$cdn" "$site/s/assets/core.js"); [ "$n" = 1 ] || { echo "expected 1 CDN line, got $n"; exit 1; }
 sed -i "s#$cdn#/preview/fake-supabase.js#" "$site/s/assets/core.js"
@@ -40,7 +40,7 @@ cat > "$site/build.json" <<J
  "gate":"tools/check_legacy.py PASS on the commit and on this built output (--root)",
  "data":"synthetic only: no Supabase, no external hosts (CSP connect-src 'self')",
  "preview_only_changes":["s/assets/core.js: supabase-js CDN URL -> /preview/fake-supabase.js (1 line)","_headers","build.json","preview/ (copy of tests/design/preview/)"$mp],
- "removed":["supabase/","tools/","tests/","CNAME","README.md"],"status":"private acceptance candidate (APERTURE, owner-approved direction); not accepted, not merged, not in production"}
+ "removed":["supabase/","tools/","tests/",".github/","CNAME","README.md"],"status":"private acceptance candidate (APERTURE, owner-approved direction); not accepted, not merged, not in production"}
 J
 (cd "$site" && find . -type f ! -name MANIFEST.sha256 | sort | xargs sha256sum > MANIFEST.sha256)
 rm -f "$out/yuvi-design-preview-r2.zip"; (cd "$site" && zip -q -r -X "../yuvi-design-preview-r2.zip" .)
