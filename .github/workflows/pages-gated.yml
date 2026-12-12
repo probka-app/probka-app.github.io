@@ -1,0 +1,32 @@
+# APERTURE-004 ACCEPTANCE-001: gated publication of the site. INERT until the owner switches
+# Settings → Pages → Source to "GitHub Actions" AND sets the repository variable YUVI_PAGES_GATED=1.
+# Then `main` is published only by this workflow and only if the release gate passes on that exact commit;
+# a commit that brings back a retired design (also a revert to the old UI) is not published.
+name: pages-gated
+on:
+  push: { branches: [main] }
+  workflow_dispatch: {}
+permissions: { contents: read }
+concurrency: { group: pages-gated, cancel-in-progress: false }
+jobs:
+  gate-and-build:
+    if: vars.YUVI_PAGES_GATED == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with: { persist-credentials: false }
+      - name: Release gate (must pass, or nothing is published)
+        run: python3 tools/check_legacy.py && python3 tools/check_design.py && python3 tools/ds_version.py && python3 tools/release.py
+      - name: Served tree only
+        run: mkdir _site && git archive HEAD | tar -x -C _site && rm -rf _site/tools _site/tests _site/supabase _site/.github && python3 tools/check_legacy.py --root _site
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa  # v3.0.1
+        with: { path: _site }
+  deploy:
+    needs: gate-and-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { pages: write, id-token: write }
+    environment: { name: github-pages }
+    steps:
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e  # v4.0.5

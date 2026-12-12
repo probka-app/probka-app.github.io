@@ -10,9 +10,14 @@ APERTURE-004 (DS 0.3.0, owner 2026-12-11: «вживемо наскрізьно 
   * DS_VERSION other than 0.3.0-aperture.*; served DS files that differ from DS_VERSION (stale copy);
   * an app icon that is not the APERTURE render (tools/aperture_icons.lock.json), or any retired icon; an icon URL without ?v=.
 Negative proof: tests/design/aperture_gate.test.mjs puts each retired style back into a temp copy and expects this gate to FAIL.
-Run: python3 tools/check_legacy.py   (also run by tests/design/conformance.test.mjs)"""
+Run: python3 tools/check_legacy.py   (also run by tests/design/conformance.test.mjs)
+     python3 tools/check_legacy.py --root DIR   ACCEPTANCE-001: the same rules on a BUILT output (e.g. the preview site dir made by
+     tests/design/build_preview.sh, including its /preview/ pages). Built mode skips only the release-stamp check, because the
+     preview build changes one line of core.js on purpose; build_preview.sh runs the full check on the commit first."""
 import pathlib, re, subprocess, sys
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+TOOLS = pathlib.Path(__file__).resolve().parent
+BUILT = "--root" in sys.argv
+ROOT = pathlib.Path(sys.argv[sys.argv.index("--root") + 1]).resolve() if BUILT else TOOLS.parent
 SERVED = [p for p in ROOT.rglob("*") if p.is_file() and p.suffix in (".html", ".js", ".css", ".json", ".webmanifest")
           and not any(x in p.relative_to(ROOT).parts for x in (".git", "tests", "tools", "supabase", "node_modules"))]
 FORBIDDEN = {
@@ -40,7 +45,7 @@ ver = json.loads((ROOT / "s/assets/ds/DS_VERSION.json").read_text())
 if not str(ver.get("version", "")).startswith("0.3.0-aperture"): bad.append(f"DS_VERSION {ver.get('version')}: not APERTURE (0.3.0-aperture.*)")
 for f, h in ver.get("files", {}).items():
     if sha(ROOT / "s/assets/ds" / f) != h: bad.append(f"s/assets/ds/{f}: differs from DS_VERSION (stale or edited copy)")
-lock = json.loads((ROOT / "tools/aperture_icons.lock.json").read_text())
+lock = json.loads((TOOLS / "aperture_icons.lock.json").read_text())
 if sha(ROOT / "s/assets/ds/aperture-mark.svg") != lock["mark_svg"]: bad.append("aperture-mark.svg differs from the icon lock")
 retired = set(lock["retired"].values())
 for png in ROOT.glob("*.png"):
@@ -51,8 +56,9 @@ for p in SERVED:
     s = p.read_text(encoding="utf-8", errors="replace")
     for m in re.finditer(r'(?:href|src)"?\s*[:=]\s*"(/(?:icon-[a-z0-9]+|apple-touch-icon|favicon-32)\.png)(\?v=[a-z0-9]+)?"', s):
         if not m.group(2): bad.append(f"{p.relative_to(ROOT)}: icon {m.group(1)} without ?v= (an old cached icon could stay)")
-r = subprocess.run([sys.executable, str(ROOT / "tools" / "release.py")], capture_output=True, text=True)
+r = subprocess.CompletedProcess([], 0, "release stamp: not checked on a built output (checked on the commit)") if BUILT else \
+    subprocess.run([sys.executable, str(TOOLS / "release.py")], capture_output=True, text=True)
 if r.returncode: bad.append("release stamp: " + r.stdout.strip())
 if bad:
     print("legacy check: FAIL\n  " + "\n  ".join(bad)); sys.exit(1)
-print(f"legacy check: PASS ({len(SERVED)} served files; DS {ver['version']}; APERTURE icons {len(lock['icons'])}; {r.stdout.strip()})")
+print(f"legacy check: PASS ({'built ' + str(ROOT) + '; ' if BUILT else ''}{len(SERVED)} served files; DS {ver['version']}; APERTURE icons {len(lock['icons'])}; {r.stdout.strip()})")

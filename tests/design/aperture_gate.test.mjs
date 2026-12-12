@@ -35,3 +35,16 @@ for (const [name, mutate] of Object.entries(CASES)) test(`negative: ${name} → 
   const d = copy(); mutate(d); restamp(d); const r = gate(d);
   assert.equal(r.status, 1, `gate did not block: ${name}\n${r.stdout}`);
 });
+// ACCEPTANCE-001: the gate also runs on a BUILT output (--root), as tests/design/build_preview.sh does before it writes a ZIP.
+const built = d => spawnSync("python3", [join(ROOT, "tools", "check_legacy.py"), "--root", d], { encoding: "utf8" });
+test("built output: control copy passes the built-mode gate", () => { const r = built(copy()); assert.equal(r.status, 0, r.stdout); });
+test("negative: built output with a white main button on a preview page → gate FAILS", () => {
+  const d = copy(); mkdirSync(join(d, "preview"), { recursive: true });
+  writeFileSync(join(d, "preview", "x.html"), '<!doctype html><style>html{background:#000}.yv-btn--primary{background:#ffffff}</style><a class="yv-btn yv-btn--primary">Go</a>');
+  const r = built(d); assert.equal(r.status, 1, r.stdout); assert.match(r.stdout, /preview\/x\.html.*solid white main action/);
+});
+test("negative: built output with a page lacking the black first paint → gate FAILS", () => {
+  const d = copy(); mkdirSync(join(d, "preview"), { recursive: true });
+  writeFileSync(join(d, "preview", "y.html"), "<!doctype html><title>old</title>");
+  const r = built(d); assert.equal(r.status, 1, r.stdout);
+});
