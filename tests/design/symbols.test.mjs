@@ -56,3 +56,7 @@ test("service symbols: one catalogue for every remaining UI glyph", () => {
   assert.ok(Object.keys(S.SERVICE).length >= 16);
   for (const k of Object.keys(S.SERVICE)) assert.match(S.serviceSvg(k), /^<svg viewBox="0 0 24 24"/);
 });
+test("nav ink comes from REFERENCE: current = «Головна» colours, other = the rest; navSvg(current) uses only those", () => {
+  assert.deepEqual(S.NAV_INK, { current: { stroke: "#dce4ee", label: "#e9ecf1" }, other: { stroke: "#929baa", label: "#929baa" } });
+  for (const x of S.NAV) { assert.match(S.navSvg(x.id, 24, true), /stroke="#dce4ee"/); assert.match(S.navSvg(x.id, 24, false), /stroke="#929baa"/); }
+});
