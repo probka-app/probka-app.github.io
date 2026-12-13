@@ -4,9 +4,12 @@ each product keeps a pinned copy with DS_VERSION; updates only by its own PR). R
 import hashlib, json, sys
 from pathlib import Path
 DS = Path(__file__).resolve().parent.parent / "s" / "assets" / "ds"
-FILES = ["tokens.css", "components.css", "variants.css", "icons.js", "aperture-mark.svg"]
-META = {"name": "YuVi Design System", "version": "0.3.0-aperture.1",
-        "status": "Design System D evolved by APERTURE (YUVI-DESIGN-APERTURE-003 approved by the owner 2026-12-11; APERTURE-004: the only design of every YuVi/YAB UI, no way back). Start parameters of the APERTURE-003 demonstration, pending owner acceptance on a real iPhone; not merged, not in production",
+FILES = ["tokens.css", "components.css", "variants.css", "icons.js", "aperture-mark.svg", "symbols.js"]
+META = {"name": "YuVi Design System", "version": "0.3.0-aperture.2", "channel": "candidate",
+        "status": "APERTURE (YUVI-DESIGN-APERTURE-003/004) refined by FRESH-003..006 (YUVI-APERTURE-IMPLEMENT-001): universal symbol catalogue symbols.js built byte-for-byte on the owner's home-screen reference FRESH-006. CANDIDATE for owner acceptance on a real iPhone; not approved tokens, not merged, not in production",
+        "previous": {"version": "0.3.0-aperture.1", "status": "candidate (ACCEPTANCE-001, Safari NOT_RUN); kept in git history and as Workspace PIN 9db51eb until this candidate is accepted"},
+        "reference": {"what": "APERTURE-FRESH-006-reference.zip, owner upload 2026-12-13 15:30Z (Notion YUVI-APERTURE-REFERENCE-001)", "zip_sha256": "b324b118980b60e948e7911f6899aa1fcb943f3328fc42bb885d8264af766c5c", "svg_sha256": "0263d0992320102e0c4f0b0a91ea5117e88439219e2c1e04ad7cdc07900825bb", "png_sha256": "ba4154c386d30ef1cc1ca1eba67953d2877d7b1e130e5590d4115c8e2e01e262", "in": "symbols.js REFERENCE (byte copy, checked by tools/check_legacy.py)"},
+        "symbol_rules": {"section_palette_only_in": "symbols.js", "inline_mark_tile": "none (tile only for the app icon)", "max_section_box_of_home_ring": "36 units <= 42.31 (FRESH-005: 67.7/96 of a 60 tile)", "nav": "neutral #dce4ee current / #929baa other", "status_colours": "separate from section colours"},
         "base": "uvt-core design/yuvi-ds/v0.1 @ a34730d",
         "contract": {"main_action": {"fill": "#000000", "edge": ["#e2ecfa", "#8598b4", "#b5c7df"], "edge_width_px": 1.5, "halo": "#9aafd1 @ .09", "text": "#ffffff", "height_px": 48, "font_px": 16, "shape": "pill"},
                      "mark": {"file": "aperture-mark.svg", "tile": "#25282d", "corner": "23/96", "void": "#000000", "void_radius": "33/96", "edge_width": "1.7/96"},

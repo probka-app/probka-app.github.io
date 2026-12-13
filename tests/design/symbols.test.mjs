@@ -1,0 +1,58 @@
+// IMPLEMENT-001: structure of the APERTURE symbol catalogue (s/assets/ds/symbols.js). Proves by construction, not by eye:
+// the reference is the owner's file byte for byte, every section symbol is cut from it (no second drawing), inline marks
+// carry no tile, a section colour colours only its own section, and homeSvg() adds links without changing the picture.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+const ROOT = new URL("../..", import.meta.url).pathname;
+const S = await import(ROOT + "s/assets/ds/symbols.js");
+const V = JSON.parse(readFileSync(ROOT + "s/assets/ds/DS_VERSION.json", "utf8"));
+const sha = (s) => createHash("sha256").update(s).digest("hex");
+
+test("REFERENCE is the owner's FRESH-006-reference.svg byte for byte", () => assert.equal(sha(S.REFERENCE), V.reference.svg_sha256));
+test("DS is a CANDIDATE, kept apart from the approved line", () => { assert.equal(V.channel, "candidate"); assert.match(V.version, /^0\.3\.0-aperture\.2$/); });
+test("four section symbols and four nav symbols, all cut from REFERENCE (no second drawing)", () => {
+  assert.deepEqual(S.SECTION.map((x) => x.id), ["products", "technologies", "research", "developments"]);
+  assert.deepEqual(S.NAV.map((x) => x.id), ["home", "search", "files", "account"]);
+  for (const x of [...S.SECTION, ...S.NAV]) { assert.ok(S.REFERENCE.includes(x.group), x.id); assert.ok(S.REFERENCE.includes(x.text), x.id); }
+  assert.deepEqual(S.SECTION.map((x) => x.at), [[92, 275], [262, 275], [92, 425], [262, 425]]);
+});
+test("inline section marks carry no tile and no background fill outside the black core", () => {
+  for (const x of S.SECTION) {
+    const svg = S.sectionSvg(x.id, 36);
+    assert.doesNotMatch(svg, /<rect/, x.id + ": tile");
+    assert.doesNotMatch(svg, /fill="#(?!000000)[0-9a-f]{6}"/i, x.id + ": coloured fill");
+  }
+});
+test("symbol scale cap: a section symbol (36-unit box) stays within 67.7/96 of a 60-unit home-icon tile", () => {
+  for (const x of S.SECTION) assert.ok(Math.max(...x.box) <= 60 * 67.7 / 96 + 1e-9, x.id);
+});
+test("each section colour appears only in its own section symbol", () => {
+  for (const x of S.SECTION) {
+    const own = S.sectionSvg(x.id, 36).toLowerCase();
+    for (const c of x.palette) assert.ok(own.includes(c), `${x.id} lacks ${c}`);
+    for (const y of S.SECTION) if (y !== x) for (const c of y.palette) assert.ok(!own.includes(c), `${x.id} carries ${y.id} colour ${c}`);
+  }
+});
+test("homeSvg = REFERENCE + transparent links: removing the links gives back the reference byte for byte", () => {
+  const href = { products: "#a", technologies: "#b", research: "#c", developments: "#d", home: "#s", search: "#e", files: "#f", account: "#g" };
+  const h = S.homeSvg(href);
+  assert.equal((h.match(/<a href=/g) || []).length, 8);
+  assert.match(h, /aria-current="page"[^>]*>|aria-label="Головна" aria-current="page"/);
+  const back = h.replace(' class="yv-home" role="group" aria-label="Робочий простір"', "")
+    .replace(/<a href="[^"]*" class="yv-hit" aria-label="[^"]*"(?: aria-current="page")?><rect class="yv-hit__area"[^>]*\/>/g, "").replace(/<\/a>/g, "");
+  assert.equal(back, S.REFERENCE);
+  for (const m of h.matchAll(/<rect class="yv-hit__area"[^>]*>/g)) assert.match(m[0], /fill="transparent"|fill="none"|opacity="0"/);
+});
+test("hit areas meet the reference rule (≥112×96 groups) and the 44 pt touch minimum (nav)", () => {
+  const h = S.homeSvg({});
+  const r = [...h.matchAll(/<rect class="yv-hit__area" x="([-\d.]+)" y="([-\d.]+)" width="(\d+)" height="(\d+)"/g)].map((m) => m.slice(1).map(Number));
+  assert.equal(r.length, 8);
+  for (const [, , w, hh] of r.slice(0, 4)) assert.ok(w >= 112 && hh >= 96);
+  for (const [, , w, hh] of r.slice(4)) assert.ok(w >= 44 && hh >= 44);
+});
+test("service symbols: one catalogue for every remaining UI glyph", () => {
+  assert.ok(Object.keys(S.SERVICE).length >= 16);
+  for (const k of Object.keys(S.SERVICE)) assert.match(S.serviceSvg(k), /^<svg viewBox="0 0 24 24"/);
+});

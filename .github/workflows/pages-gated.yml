@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with: { persist-credentials: false }
       - name: Release gate (must pass, or nothing is published)
-        run: python3 tools/check_legacy.py && python3 tools/check_design.py && python3 tools/ds_version.py && python3 tools/release.py
+        run: python3 tools/check_legacy.py --production && python3 tools/check_design.py && python3 tools/ds_version.py && python3 tools/release.py
       - name: Served tree only
         run: mkdir _site && git archive HEAD | tar -x -C _site && rm -rf _site/tools _site/tests _site/supabase _site/.github && python3 tools/check_legacy.py --root _site
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa  # v3.0.1

@@ -56,6 +56,26 @@ for p in SERVED:
     s = p.read_text(encoding="utf-8", errors="replace")
     for m in re.finditer(r'(?:href|src)"?\s*[:=]\s*"(/(?:icon-[a-z0-9]+|apple-touch-icon|favicon-32)\.png)(\?v=[a-z0-9]+)?"', s):
         if not m.group(2): bad.append(f"{p.relative_to(ROOT)}: icon {m.group(1)} without ?v= (an old cached icon could stay)")
+# IMPLEMENT-001: the symbol catalogue (symbols.js) holds the owner's reference byte for byte; section colours live only there
+SECTION_HEX = re.compile(r"#(d9f8ff|1b8fa7|7ce7ff|d9e7ff|4e74c9|8fb3ff|e7dfff|6d52d9|b59cff|fff0d9|a96d1e|ffc56a)\b", re.I)
+symp = ROOT / "s/assets/ds/symbols.js"
+for p in SERVED:
+    rel = p.relative_to(ROOT).as_posix()
+    if rel in ("s/assets/ds/symbols.js", "s/assets/ds/DS_VERSION.json"): continue
+    for m in SECTION_HEX.finditer(p.read_text(encoding="utf-8", errors="replace")):
+        bad.append(f"{rel}: section colour {m.group(0)} outside the symbol catalogue (a section colour may only colour its section symbol)")
+if ver.get("reference"):
+    if not symp.exists(): bad.append("symbols.js missing (DS_VERSION names a reference)")
+    else:
+        mm = re.search(r'^export const REFERENCE = (".*");$', symp.read_text(encoding="utf-8"), re.M)
+        refsvg = json.loads(mm.group(1)) if mm else ""
+        if hashlib.sha256(refsvg.encode()).hexdigest() != ver["reference"]["svg_sha256"]:
+            bad.append("symbols.js REFERENCE is not the owner's FRESH-006-reference.svg byte for byte (redrawn or edited)")
+if "--production" in sys.argv:
+    appr = json.loads((TOOLS / "aperture_approved.json").read_text())["approved"]
+    dig = hashlib.sha256(json.dumps(ver.get("files", {}), sort_keys=True).encode()).hexdigest()
+    if not any(a.get("version") == ver.get("version") and a.get("files_digest") == dig and a.get("owner_decision") for a in appr):
+        bad.append(f"production: DS {ver.get('version')} (channel {ver.get('channel', '?')}, files digest {dig[:12]}) has no owner approval in tools/aperture_approved.json")
 r = subprocess.CompletedProcess([], 0, "release stamp: not checked on a built output (checked on the commit)") if BUILT else \
     subprocess.run([sys.executable, str(TOOLS / "release.py")], capture_output=True, text=True)
 if r.returncode: bad.append("release stamp: " + r.stdout.strip())

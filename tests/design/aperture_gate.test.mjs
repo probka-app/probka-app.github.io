@@ -26,9 +26,13 @@ const CASES = {
   "white main button on the 404 page": d => edit(d, "404.html", "background:linear-gradient(#000,#000) padding-box", "background:#fff;x:linear-gradient(#000,#000) padding-box"),
   "variant switch ?yv= back": d => edit(d, "s/index.html", "</body>", '<a href="?yv=a">A</a></body>'),
   "light theme back": d => edit(d, "s/assets/app.css", "color-scheme: dark;", "color-scheme: light;"),
-  "retired DS version": d => edit(d, "tools/ds_version.py", '"version": "0.3.0-aperture.1"', '"version": "0.2.0-d.2"'),
+  "retired DS version": d => edit(d, "tools/ds_version.py", '"version": "0.3.0-aperture.2"', '"version": "0.2.0-d.2"'),
   "icon that is not the APERTURE render": d => copyFileSync(join(d, "favicon-32.png"), join(d, "icon-192.png")),
   "icon link without a version stamp": d => edit(d, "s/account/index.html", 'href="/apple-touch-icon.png?v=ap030"', 'href="/apple-touch-icon.png"'),
+  "redrawn reference (one coordinate of the owner's FRESH-006 moved)": d => edit(d, "s/assets/ds/symbols.js", 'translate(92 275)', 'translate(93 275)'),
+  "redrawn reference (palette stop changed)": d => edit(d, "s/assets/ds/symbols.js", 'stop-color=\\"#1b8fa7\\"', 'stop-color=\\"#1b8fa8\\"'),
+  "section colour used outside the symbol catalogue": d => edit(d, "s/assets/app.css", "color-scheme: dark;", "color-scheme: dark; --x: #6d52d9;"),
+  "symbol catalogue removed while DS names a reference": d => writeFileSync(join(d, "s/assets/ds/symbols.js"), "export const REFERENCE = \"\";\n"),
   "retired colour of the old design": d => edit(d, "s/assets/app.css", "color-scheme: dark;", "color-scheme: dark; --old: #f2c94c;"),
 };
 for (const [name, mutate] of Object.entries(CASES)) test(`negative: ${name} → gate FAILS`, () => {
@@ -47,4 +51,20 @@ test("negative: built output with a page lacking the black first paint → gate 
   const d = copy(); mkdirSync(join(d, "preview"), { recursive: true });
   writeFileSync(join(d, "preview", "y.html"), "<!doctype html><title>old</title>");
   const r = built(d); assert.equal(r.status, 1, r.stdout);
+});
+// IMPLEMENT-001: a CANDIDATE DS can never reach production without an owner decision bound to its exact file digest.
+const prod = d => spawnSync("python3", [join(d, "tools", "check_legacy.py"), "--production"], { encoding: "utf8" });
+test("negative: candidate DS without owner approval → production gate FAILS", () => {
+  const r = prod(copy()); assert.equal(r.status, 1, r.stdout); assert.match(r.stdout, /no owner approval/);
+});
+test("negative: approval of another file digest (DS changed after approval) → production gate FAILS", () => {
+  const d = copy(); const v = JSON.parse(readFileSync(join(d, "s/assets/ds/DS_VERSION.json"), "utf8"));
+  writeFileSync(join(d, "tools/aperture_approved.json"), JSON.stringify({ approved: [{ version: v.version, files_digest: "0".repeat(64), owner_decision: "test" }] }));
+  const r = prod(d); assert.equal(r.status, 1, r.stdout);
+});
+test("control: approval bound to the exact digest → production gate PASSES (proves the rule is not a blanket refusal)", () => {
+  const d = copy(); const v = JSON.parse(readFileSync(join(d, "s/assets/ds/DS_VERSION.json"), "utf8"));
+  const dig = execFileSync("python3", ["-c", "import json,hashlib,sys;print(hashlib.sha256(json.dumps(json.load(open(sys.argv[1]))['files'],sort_keys=True).encode()).hexdigest())", join(d, "s/assets/ds/DS_VERSION.json")], { encoding: "utf8" }).trim();
+  writeFileSync(join(d, "tools/aperture_approved.json"), JSON.stringify({ approved: [{ version: v.version, files_digest: dig, owner_decision: "synthetic test only" }] }));
+  const r = prod(d); assert.equal(r.status, 0, r.stdout);
 });
