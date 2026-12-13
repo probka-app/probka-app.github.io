@@ -5,7 +5,7 @@
 // Plain ES module, no framework, no dependency on the site's core.js, so the owner cabinet, Workspace and micro products can share it.
 // Needs ds/tokens.css + ds/components.css (the "navigation" section). Nothing is sent anywhere: state lives in this tab only
 // (DOM cache) and in sessionStorage (drafts, page of a level), which the browser clears when the tab is closed.
-import { iconSvg } from "./icons.js?v=02cc8dff0c";
+import { iconSvg } from "./icons.js?v=68fdaff9a6";
 
 const mk = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);

@@ -49,7 +49,7 @@
 .ap-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ap-gap-s); min-height: 44px; padding: calc(10 * var(--ap-u)) 0;
   color: var(--ap-ink-2); text-decoration: none; font: 400 var(--ap-read)/1.3 var(--yv-font); min-width: 0; }
 .ap-row > b, .ap-row > .ap-row-t { font-weight: 400; min-width: 0; overflow-wrap: anywhere; }
-.ap-row > .ap-row-s { color: var(--ap-ink-3); font-size: var(--ap-label); text-align: right; flex: none; max-width: 55%; }
+.ap-row > .ap-row-s { color: var(--ap-ink-3); font-size: var(--ap-label); text-align: right; flex: 0 1 auto; max-width: 55%; margin-left: auto; }
 .ap-row::after { content: "›"; color: var(--ap-ink-3); flex: none; }
 .ap-row + .ap-row { border-top: var(--ap-line) solid var(--yv-border); }
 
