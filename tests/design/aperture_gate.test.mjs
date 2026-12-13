@@ -26,7 +26,7 @@ const CASES = {
   "white main button on the 404 page": d => edit(d, "404.html", "background:linear-gradient(#000,#000) padding-box", "background:#fff;x:linear-gradient(#000,#000) padding-box"),
   "variant switch ?yv= back": d => edit(d, "s/index.html", "</body>", '<a href="?yv=a">A</a></body>'),
   "light theme back": d => edit(d, "s/assets/app.css", "color-scheme: dark;", "color-scheme: light;"),
-  "retired DS version": d => edit(d, "tools/ds_version.py", '"version": "0.3.0-aperture.2"', '"version": "0.2.0-d.2"'),
+  "retired DS version": d => edit(d, "tools/ds_version.py", '"version": "0.3.0-aperture.3"', '"version": "0.2.0-d.2"'),
   "icon that is not the APERTURE render": d => copyFileSync(join(d, "favicon-32.png"), join(d, "icon-192.png")),
   "icon link without a version stamp": d => edit(d, "s/account/index.html", 'href="/apple-touch-icon.png?v=ap030"', 'href="/apple-touch-icon.png"'),
   "redrawn reference (one coordinate of the owner's FRESH-006 moved)": d => edit(d, "s/assets/ds/symbols.js", 'translate(92 275)', 'translate(93 275)'),

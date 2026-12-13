@@ -1,12 +1,13 @@
 {
   "name": "YuVi Design System",
-  "version": "0.3.0-aperture.2",
+  "version": "0.3.0-aperture.3",
   "channel": "candidate",
   "status": "APERTURE (YUVI-DESIGN-APERTURE-003/004) refined by FRESH-003..006 (YUVI-APERTURE-IMPLEMENT-001): universal symbol catalogue symbols.js built byte-for-byte on the owner's home-screen reference FRESH-006. CANDIDATE for owner acceptance on a real iPhone; not approved tokens, not merged, not in production",
   "previous": {
-    "version": "0.3.0-aperture.1",
-    "status": "candidate (ACCEPTANCE-001, Safari NOT_RUN); kept in git history and as Workspace PIN 9db51eb until this candidate is accepted"
+    "version": "0.3.0-aperture.2",
+    "status": "candidate IMPLEMENT-001 (PARTIAL, not accepted); commit 32e53d1, Workspace PIN dc872fd; before it 0.3.0-aperture.1 (ACCEPTANCE-001)"
   },
+  "perception": "PERCEPTION-AUDIT-001: aperture.css = one set of screen rules (context title, proximity groups, reference type scale on the person's text size, state + next action, problem, focus, home accessibility profile)",
   "reference": {
     "what": "APERTURE-FRESH-006-reference.zip, owner upload 2026-12-13 15:30Z (Notion YUVI-APERTURE-REFERENCE-001)",
     "zip_sha256": "b324b118980b60e948e7911f6899aa1fcb943f3328fc42bb885d8264af766c5c",
@@ -66,6 +67,7 @@
     "variants.css": "7cfd4da76e244ee43b91113103935c9a73200f5049e9500e3d1e60dcd3c30121",
     "icons.js": "ac59cf889904ae4a149b4b2ef371afd9049f2fe5de56e2d751235f983734e229",
     "aperture-mark.svg": "228ac4624b4fc13fc83ee78c8ab8aa90b8b4b78a92d6157e414e2101dcfc7f8a",
-    "symbols.js": "3f5f2e150c52e172dde7874cc33e497d29aecbe5672cf7241b5a01ae7b2f759d"
+    "symbols.js": "dd4822085b55c75de8283825507a5a1f5e6b4163ded1bdb53a1fb4304002d987",
+    "aperture.css": "bd26968eb73a4e138def1d4a4da9b562431b114bdf7b044aa16cbf5d0e95f72e"
   }
 }

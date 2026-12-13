@@ -13,7 +13,7 @@
 // Rules (checked by tools/check_legacy.py and the Workspace gate): section colours only inside this file; inline marks never sit
 // on a square tile; a section symbol is never larger than the home-screen ring (42.31 of 60, FRESH-005); status keeps its own colours.
 // Status: CANDIDATE for owner acceptance on a real iPhone. Not an approved token set, not production.
-import { ICONS as STUDIO_ICONS } from "./icons.js?v=72125a54c7";
+import { ICONS as STUDIO_ICONS } from "./icons.js?v=02cc8dff0c";
 export { STUDIO_ICONS };
 export const REFERENCE = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 390 780\" width=\"390\" height=\"780\" font-family=\"system-ui, -apple-system, sans-serif\">\n<defs><linearGradient id=\"reference60\" x1=\"0\" y1=\"0\" x2=\".9\" y2=\"1\"><stop stop-color=\"#d9f8ff\"/><stop offset=\".55\" stop-color=\"#1b8fa7\"/><stop offset=\"1\" stop-color=\"#7ce7ff\"/></linearGradient><linearGradient id=\"reference61\" x1=\"0\" y1=\"0\" x2=\".9\" y2=\"1\"><stop stop-color=\"#d9e7ff\"/><stop offset=\".55\" stop-color=\"#4e74c9\"/><stop offset=\"1\" stop-color=\"#8fb3ff\"/></linearGradient><linearGradient id=\"reference62\" x1=\"0\" y1=\"0\" x2=\".9\" y2=\"1\"><stop stop-color=\"#e7dfff\"/><stop offset=\".55\" stop-color=\"#6d52d9\"/><stop offset=\"1\" stop-color=\"#b59cff\"/></linearGradient><linearGradient id=\"reference63\" x1=\"0\" y1=\"0\" x2=\".9\" y2=\"1\"><stop stop-color=\"#fff0d9\"/><stop offset=\".55\" stop-color=\"#a96d1e\"/><stop offset=\"1\" stop-color=\"#ffc56a\"/></linearGradient></defs>\n<rect width=\"390\" height=\"780\" fill=\"#000000\"/>\n<text x=\"195\" y=\"55\" fill=\"#edf0f5\" font-size=\"18\" font-weight=\"400\" text-anchor=\"middle\">Робочий простір</text>\n<g transform=\"translate(92 275)\" stroke=\"url(#reference60)\" stroke-width=\"1.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"#000000\"><path d=\"M18 1 34 10V28L18 37 2 28V10Z\"/><path d=\"M2 10 18 19 34 10M18 19V37\" fill=\"none\" opacity=\".8\"/></g>\n<text x=\"110\" y=\"334\" fill=\"#e9ecf1\" text-anchor=\"middle\" font-size=\"14\">Продукти</text>\n<g transform=\"translate(262 275)\" stroke=\"url(#reference61)\" stroke-width=\"1.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"#000000\"><circle cx=\"18\" cy=\"19\" r=\"17\"/><circle cx=\"18\" cy=\"19\" r=\"7\" stroke-width=\".9\"/></g>\n<text x=\"280\" y=\"334\" fill=\"#e9ecf1\" text-anchor=\"middle\" font-size=\"14\">Технології</text>\n<g transform=\"translate(92 425)\" stroke=\"url(#reference62)\" stroke-width=\"1.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"#000000\"><path d=\"M18 1 36 19 18 37 0 19Z\"/><circle cx=\"18\" cy=\"19\" r=\"5\"/></g>\n<text x=\"110\" y=\"484\" fill=\"#e9ecf1\" text-anchor=\"middle\" font-size=\"14\">Дослідження</text>\n<g transform=\"translate(262 425)\" stroke=\"url(#reference63)\" stroke-width=\"1.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"#000000\"><path d=\"M8 3H28L36 19 28 35H8L0 19Z\"/><path d=\"m14 12-7 7 7 7m8-14 7 7-7 7\" fill=\"none\" stroke-width=\".9\"/></g>\n<text x=\"280\" y=\"484\" fill=\"#e9ecf1\" text-anchor=\"middle\" font-size=\"14\">Розробки</text>\n<g transform=\"translate(48 714)\" stroke=\"#dce4ee\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m-9 0 9-8 9 8M-7-1v11h4V4h6v6h4V-1\"/></g>\n<text x=\"48\" y=\"744\" font-size=\"11\" text-anchor=\"middle\" fill=\"#e9ecf1\">Головна</text>\n<g transform=\"translate(146 714)\" stroke=\"#929baa\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"-2\" cy=\"-1\" r=\"7\"/><path d=\"m3 4 7 7\"/></g>\n<text x=\"146\" y=\"744\" font-size=\"11\" text-anchor=\"middle\" fill=\"#929baa\">Пошук</text>\n<g transform=\"translate(244 714)\" stroke=\"#929baa\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M-10-7h8l3 3h9v14h-20Z\"/></g>\n<text x=\"244\" y=\"744\" font-size=\"11\" text-anchor=\"middle\" fill=\"#929baa\">Файли</text>\n<g transform=\"translate(342 714)\" stroke=\"#929baa\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cy=\"-4\" r=\"4\"/><path d=\"M-9 10q0-9 9-9t9 9\"/></g>\n<text x=\"342\" y=\"744\" font-size=\"11\" text-anchor=\"middle\" fill=\"#929baa\">Акаунт</text>\n</svg>\n";
 const cut = (re) => { const m = REFERENCE.match(re); if (!m) throw new Error("APERTURE reference: part missing"); return m[0]; };
@@ -80,4 +80,33 @@ export function homeSvg(href, { current = "home", title = "Робочий про
   for (const x of SECTION) { const part = x.group + "\n" + x.text; s = s.replace(part, wrap(part, x.id, x.label, [x.at[0] + 18 - 56, x.at[1] - 18, 112, 96])); }
   for (const x of NAV) { const part = x.group + "\n" + x.text; s = s.replace(part, wrap(part, x.id, x.label, [x.at[0] - 40, 690, 80, 64])); }
   return s;
+}
+// ---- PERCEPTION-AUDIT-001: the same home for every person -------------------------------------------------------------
+// Ink of the reference (read from REFERENCE, so aperture.css can be checked against it): title, labels, secondary, current nav.
+export const INK = {
+  title: REFERENCE.match(/<text x="195" y="55" fill="(#[0-9a-f]{6})"/)[1],
+  label: SECTION[0].text.match(/fill="(#[0-9a-f]{6})"/)[1],
+  secondary: NAV_INK.other.stroke,
+  current: NAV_INK.current.stroke,
+};
+// Accessibility profile of the home screen: the reference picture (SVG) is the standard profile; when the person's text is
+// larger than default, or the screen is narrower than 320 CSS px, the same symbols and labels are shown as semantic HTML that
+// reflows and grows with the text (WCAG 1.4.4 / 1.4.10). Nothing new is drawn: the symbols are sectionSvg()/navSvg().
+export function homeHtml(href, { current = "home", title = "Робочий простір" } = {}) {
+  const a = (id, label, svg, cur) => `<li><a href="${esc(href[id] ?? "#")}"${cur ? ' aria-current="page"' : ""}>${svg}<span>${esc(label)}</span></a></li>`;
+  return `<div class="ap-home-access">${title ? `<h1>${esc(title)}</h1>` : ""}<ul class="ap-home-sections">${SECTION.map((s) => a(s.id, s.label, sectionSvg(s.id, 36), false)).join("")}</ul>` +
+    `<nav aria-label="Навігація"><ul class="ap-home-nav">${NAV.map((n) => a(n.id, n.label, navSvg(n.id, 24, n.id === current), n.id === current)).join("")}</ul></nav></div>`;
+}
+// The whole home: one title for assistive technology + both profiles; CSS shows one picture (aperture.css .ap-home, [data-ap-profile]).
+export function homeScreen(href, opts = {}) {
+  const t = opts.title ?? "Робочий простір";
+  return `<div class="ap-home"><h1 class="ap-home-title">${esc(t)}</h1>${homeSvg(href, opts)}${homeHtml(href, { ...opts, title: "" })}</div>`;
+}
+// Sets data-ap-profile on <html>: "access" when text is larger than the platform default or the viewport is < 320 px.
+export function apertureProfile(root = globalThis.document?.documentElement) {
+  if (!root) return "standard";
+  const apple = globalThis.CSS?.supports?.("font", "-apple-system-body") ?? false, base = apple ? 17 : 16;
+  const fs = parseFloat(getComputedStyle(root).fontSize) || base, w = globalThis.innerWidth || 390;
+  const p = fs > base + 0.5 || w < 320 ? "access" : "standard";
+  root.dataset.apProfile = p; return p;
 }

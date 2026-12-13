@@ -11,7 +11,7 @@ const V = JSON.parse(readFileSync(ROOT + "s/assets/ds/DS_VERSION.json", "utf8"))
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
 test("REFERENCE is the owner's FRESH-006-reference.svg byte for byte", () => assert.equal(sha(S.REFERENCE), V.reference.svg_sha256));
-test("DS is a CANDIDATE, kept apart from the approved line", () => { assert.equal(V.channel, "candidate"); assert.match(V.version, /^0\.3\.0-aperture\.2$/); });
+test("DS is a CANDIDATE, kept apart from the approved line", () => { assert.equal(V.channel, "candidate"); assert.match(V.version, /^0\.3\.0-aperture\.3$/); });
 test("four section symbols and four nav symbols, all cut from REFERENCE (no second drawing)", () => {
   assert.deepEqual(S.SECTION.map((x) => x.id), ["products", "technologies", "research", "developments"]);
   assert.deepEqual(S.NAV.map((x) => x.id), ["home", "search", "files", "account"]);
@@ -59,4 +59,23 @@ test("service symbols: one catalogue for every remaining UI glyph", () => {
 test("nav ink comes from REFERENCE: current = «Головна» colours, other = the rest; navSvg(current) uses only those", () => {
   assert.deepEqual(S.NAV_INK, { current: { stroke: "#dce4ee", label: "#e9ecf1" }, other: { stroke: "#929baa", label: "#929baa" } });
   for (const x of S.NAV) { assert.match(S.navSvg(x.id, 24, true), /stroke="#dce4ee"/); assert.match(S.navSvg(x.id, 24, false), /stroke="#929baa"/); }
+});
+// ---- PERCEPTION-AUDIT-001 -------------------------------------------------------------------------------------------
+const APCSS = readFileSync(ROOT + "s/assets/ds/aperture.css", "utf8");
+test("aperture.css ink is the reference's own ink (one source: REFERENCE)", () => {
+  const v = (n) => APCSS.match(new RegExp(`--ap-${n}:\\s*(#[0-9a-f]{6})`))[1];
+  assert.deepEqual({ title: v("ink"), label: v("ink-2"), secondary: v("ink-3"), current: v("ink-cur") }, S.INK);
+});
+test("aperture.css type scale = reference sizes (18 title, 14 label, 11 caption) in units of the person's text size; no px text", () => {
+  for (const [k, n] of [["title", 18], ["label", 14], ["caption", 11]]) assert.match(APCSS, new RegExp(`--ap-${k}: calc\\(${n} \\* var\\(--ap-u\\)\\)`));
+  assert.ok([...S.REFERENCE.matchAll(/font-size="(\d+)"/g)].every((m) => ["18", "14", "11"].includes(m[1])), "reference uses only 18/14/11");
+  const body = APCSS.replace(/\/\*[\s\S]*?\*\//g, ""); assert.doesNotMatch(body, /font(-size)?:[^;]*\b\d+px/, "text size in px");
+  assert.doesNotMatch(body, /font-weight:\s*[6-9]00|font:\s*[6-9]00/, "heavy text weight");
+});
+test("aperture.css carries no section colour", () => { for (const s of S.SECTION) for (const c of s.palette) assert.ok(!APCSS.toLowerCase().includes(c)); });
+test("home accessibility profile: same symbols as the reference, semantic links, one title", () => {
+  const href = { products: "#a", technologies: "#b", research: "#c", developments: "#d", home: "#s", search: "#e", files: "#f", account: "#g" };
+  const h = S.homeHtml(href); assert.equal((h.match(/<a href=/g) || []).length, 8);
+  for (const s of S.SECTION) { assert.ok(h.includes(S.sectionSvg(s.id, 36))); assert.ok(h.includes(`<span>${s.label}</span>`)); }
+  const scr = S.homeScreen(href); assert.equal((scr.match(/<h1/g) || []).length, 1); assert.ok(scr.includes(S.homeSvg(href)));
 });

@@ -1,9 +1,9 @@
 // Owner cabinet (private). Everything here reads/writes the existing owner-only store (owner_kv RPCs, server checks is_owner()).
 // Nothing private is shipped in this public file: private content lives in the owner's database rows.
-import { h, t, L, BASE, auth, ownerKV, download, sb } from "../core.js?v=72125a54c7";
-import { itemCard, badge, STATUS } from "./catalog.js?v=72125a54c7";
-import { checkSpec } from "../ds/conformance.js?v=72125a54c7";
-import { createNav, flowDiagram } from "../ds/nav.js?v=72125a54c7";
+import { h, t, L, BASE, auth, ownerKV, download, sb } from "../core.js?v=02cc8dff0c";
+import { itemCard, badge, STATUS } from "./catalog.js?v=02cc8dff0c";
+import { checkSpec } from "../ds/conformance.js?v=02cc8dff0c";
+import { createNav, flowDiagram } from "../ds/nav.js?v=02cc8dff0c";
 
 export const PAGES = ["home", "account", "owner"];
 const when = s => s ? new Date(s).toLocaleString() : "—";
