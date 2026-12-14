@@ -1,13 +1,18 @@
 {
   "name": "YuVi Design System",
-  "version": "0.3.0-aperture.5",
+  "version": "0.3.0-aperture.6",
   "channel": "candidate",
   "status": "APERTURE (YUVI-DESIGN-APERTURE-003/004) refined by FRESH-003..006 (YUVI-APERTURE-IMPLEMENT-001): universal symbol catalogue symbols.js built byte-for-byte on the owner's home-screen reference FRESH-006. CANDIDATE for owner acceptance on a real iPhone; not approved tokens, not merged, not in production",
   "previous": {
-    "version": "0.3.0-aperture.4",
-    "status": "candidate PERCEPTION-AUDIT-002, shown to the owner 2026-12-14 (NEXT-001: continue, not approved); commit b086107"
+    "version": "0.3.0-aperture.5",
+    "status": "candidate DISCOVERY-LEARNING, shown to the owner 2026-12-14 (NEXT-004: acceptance pending, not approved); commit 48c907f"
   },
-  "yab": "DISCOVERY-LEARNING Preview: levelHtml(home) = Головна one tap where a product has no bottom bar (the approved YAB home has none)",
+  "yab": "DISCOVERY-LEARNING Preview: levelHtml(home) = Головна one tap where a product has no bottom bar (the approved YAB home has none). NEXT-004: YAB_HOME / YAB_SYMBOL / yabSymbolSvg / yabMarkSvg / yabHomeHtml + .yab-home* = vector candidates fitted to YAB-HOME-OWNER-REFERENCE-001 (sha256 e69cd004…); the raster stays the reference",
+  "yab_reference": {
+    "what": "YAB-HOME-OWNER-REFERENCE-001.webp (IMG_4282), owner upload 2026-12-14 20:33Z, 1320x1516",
+    "sha256": "e69cd004bdb8ec51167fc9add218079ebdf9e1d17f236264615047a3ba4068e5",
+    "in": "symbols.js YAB_HOME / YAB_SYMBOL (vector candidates fitted to the raster; the raster is not embedded)"
+  },
   "navigation": "PERCEPTION-AUDIT-002 + NAVIGATION-001: levelHtml() = one screen one level in the composition of FRESH-006 (title, symbols with short labels in open space, reference bottom bar, Назад, Головна one tap); headings never draw a focus ring",
   "perception": "PERCEPTION-AUDIT-001: aperture.css = one set of screen rules (context title, proximity groups, reference type scale on the person's text size, state + next action, problem, focus, home accessibility profile)",
   "reference": {
@@ -69,7 +74,7 @@
     "variants.css": "7cfd4da76e244ee43b91113103935c9a73200f5049e9500e3d1e60dcd3c30121",
     "icons.js": "ac59cf889904ae4a149b4b2ef371afd9049f2fe5de56e2d751235f983734e229",
     "aperture-mark.svg": "228ac4624b4fc13fc83ee78c8ab8aa90b8b4b78a92d6157e414e2101dcfc7f8a",
-    "symbols.js": "25ba7368af41a129d5ad32f5816b114bc2bb5427700be80589f44668af815422",
-    "aperture.css": "848f4e4225507352e08a5eca3d2dbb2f0d591bafdfd25075c021162087f20e7c"
+    "symbols.js": "fa406edc367a1a729b266855684738c1363439fc2640755c69bb1c4f5c010cf8",
+    "aperture.css": "38af83408a17f65f1783505ca1e7932981b391afae38b73813cc1d9d3c94cd6d"
   }
 }

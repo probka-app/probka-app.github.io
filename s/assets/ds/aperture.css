@@ -110,3 +110,24 @@ html :is([tabindex="-1"], h1, h2, h3, .ap-title, .ap-level-title, .yv-nav__title
 .ap-item:active { opacity: .6; }
 [data-ap-profile="access"] .ap-level-items { grid-template-columns: 1fr; }
 @media (prefers-reduced-motion: no-preference) { .ap-level-items { animation: ap-in .18s ease-out both; } @keyframes ap-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } } }
+/* YAB HOME (NEXT-004) — composition of YAB-HOME-OWNER-REFERENCE-001 (sha256 e69cd004…, 1320x1516 = 440 CSS px x3). Values are the
+   raster's measured boxes / 3 (design/yab-home/fit.json in yuvi-workspace). At 440 px wide: exact frame. Narrower: horizontal
+   proportions kept in %, vertical distances and text sizes kept in px (text never shrinks below the reference) — ADAPTIVE CANDIDATE,
+   needs comparison and acceptance. The field's typed text is 16 px so iOS Safari does not zoom on focus; the placeholder is the
+   reference 13 px. Text sizes are in --ap-u (the person's text size: 1 at the default), so larger text grows the field, action and labels. Colours: median of the raster (background #000, field #0c1013 / edge #3d3f45, action edge #bbc6db). */
+.yab-home { box-sizing: border-box; width: min(100%, 440px); margin: 0 auto; padding: env(safe-area-inset-top, 0px) 0 calc(24px + env(safe-area-inset-bottom, 0px)); background: #000; color: #fff; font-family: -apple-system, "SF Pro Text", system-ui, sans-serif; }
+.yab-home__mark { display: block; width: 60px; height: 60px; margin: 56.85px auto 0; }
+.yab-home__mark svg { display: block; }
+.yab-home__form { display: grid; margin: 0 12.84%; }
+.yab-home__q { margin: 12.69px 0 0; font-family: inherit; font-weight: 400; font-size: calc(18 * var(--ap-u)); line-height: calc(24 * var(--ap-u)); text-align: center; color: #fff; }
+.yab-home__field { box-sizing: border-box; display: block; width: 100%; height: calc(100 * var(--ap-u)); margin: 22.79px 0 0; padding: 10px 16px; resize: none; background: #0c1013; color: #fff; border: 1px solid #3d3f45; border-radius: 18px; font-family: inherit; font-weight: 400; font-size: calc(16 * var(--ap-u)); line-height: calc(22 * var(--ap-u)); }
+.yab-home__field::placeholder { color: #a9b2b6; font-size: calc(13 * var(--ap-u)); opacity: 1; }
+.yab-home__run { box-sizing: border-box; min-height: calc(45.33 * var(--ap-u)); margin: 14.33px 0 0; padding: 0 16px; background: #000; color: #fff; border: 1px solid #bbc6db; border-radius: 999px; font-family: inherit; font-weight: 400; font-size: calc(14 * var(--ap-u)); line-height: 1.2; cursor: pointer; }
+.yab-home__secs { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); width: 77.95%; margin: 48.43px auto 0; }
+.yab-home[data-n="4"] .yab-home__secs { --n: 4; width: 100%; }
+.yab-home__sec { display: grid; justify-items: center; align-content: start; min-height: 44px; text-decoration: none; color: #fff; border-radius: 12px; }
+.yab-home__sec svg { display: block; }
+.yab-home__sec span { margin-top: 10.57px; font-family: inherit; font-weight: 400; font-size: calc(13 * var(--ap-u)); line-height: calc(18 * var(--ap-u)); }
+.yab-home__run:focus-visible, .yab-home__sec:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: none; }
+.yab-home__field:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: none; }
+html[data-ap-profile="access"] .yab-home__secs { grid-template-columns: 1fr; gap: 12px; }

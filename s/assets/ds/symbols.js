@@ -13,7 +13,7 @@
 // Rules (checked by tools/check_legacy.py and the Workspace gate): section colours only inside this file; inline marks never sit
 // on a square tile; a section symbol is never larger than the home-screen ring (42.31 of 60, FRESH-005); status keeps its own colours.
 // Status: CANDIDATE for owner acceptance on a real iPhone. Not an approved token set, not production.
-import { ICONS as STUDIO_ICONS } from "./icons.js?v=2424819d03";
+import { ICONS as STUDIO_ICONS } from "./icons.js?v=98f475b02c";
 export { STUDIO_ICONS };
 export const REFERENCE = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 390 780\" width=\"390\" height=\"780\" font-family=\"system-ui, -apple-system, sans-serif\">\n<defs><linearGradient id=\"reference60\" x1=\"0\" y1=\"0\" x2=\".9\" y2=\"1\"><stop stop-color=\"#d9f8ff\"/><stop offset=\".55\" stop-color=\"#1b8fa7\"/><stop offset=\"1\" stop-color=\"#7ce7ff\"/></linearGradient><linearGradient id=\"reference61\" x1=\"0\" y1=\"0\" x2=\".9\" y2=\"1\"><stop stop-color=\"#d9e7ff\"/><stop offset=\".55\" stop-color=\"#4e74c9\"/><stop offset=\"1\" stop-color=\"#8fb3ff\"/></linearGradient><linearGradient id=\"reference62\" x1=\"0\" y1=\"0\" x2=\".9\" y2=\"1\"><stop stop-color=\"#e7dfff\"/><stop offset=\".55\" stop-color=\"#6d52d9\"/><stop offset=\"1\" stop-color=\"#b59cff\"/></linearGradient><linearGradient id=\"reference63\" x1=\"0\" y1=\"0\" x2=\".9\" y2=\"1\"><stop stop-color=\"#fff0d9\"/><stop offset=\".55\" stop-color=\"#a96d1e\"/><stop offset=\"1\" stop-color=\"#ffc56a\"/></linearGradient></defs>\n<rect width=\"390\" height=\"780\" fill=\"#000000\"/>\n<text x=\"195\" y=\"55\" fill=\"#edf0f5\" font-size=\"18\" font-weight=\"400\" text-anchor=\"middle\">Робочий простір</text>\n<g transform=\"translate(92 275)\" stroke=\"url(#reference60)\" stroke-width=\"1.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"#000000\"><path d=\"M18 1 34 10V28L18 37 2 28V10Z\"/><path d=\"M2 10 18 19 34 10M18 19V37\" fill=\"none\" opacity=\".8\"/></g>\n<text x=\"110\" y=\"334\" fill=\"#e9ecf1\" text-anchor=\"middle\" font-size=\"14\">Продукти</text>\n<g transform=\"translate(262 275)\" stroke=\"url(#reference61)\" stroke-width=\"1.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"#000000\"><circle cx=\"18\" cy=\"19\" r=\"17\"/><circle cx=\"18\" cy=\"19\" r=\"7\" stroke-width=\".9\"/></g>\n<text x=\"280\" y=\"334\" fill=\"#e9ecf1\" text-anchor=\"middle\" font-size=\"14\">Технології</text>\n<g transform=\"translate(92 425)\" stroke=\"url(#reference62)\" stroke-width=\"1.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"#000000\"><path d=\"M18 1 36 19 18 37 0 19Z\"/><circle cx=\"18\" cy=\"19\" r=\"5\"/></g>\n<text x=\"110\" y=\"484\" fill=\"#e9ecf1\" text-anchor=\"middle\" font-size=\"14\">Дослідження</text>\n<g transform=\"translate(262 425)\" stroke=\"url(#reference63)\" stroke-width=\"1.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"#000000\"><path d=\"M8 3H28L36 19 28 35H8L0 19Z\"/><path d=\"m14 12-7 7 7 7m8-14 7 7-7 7\" fill=\"none\" stroke-width=\".9\"/></g>\n<text x=\"280\" y=\"484\" fill=\"#e9ecf1\" text-anchor=\"middle\" font-size=\"14\">Розробки</text>\n<g transform=\"translate(48 714)\" stroke=\"#dce4ee\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m-9 0 9-8 9 8M-7-1v11h4V4h6v6h4V-1\"/></g>\n<text x=\"48\" y=\"744\" font-size=\"11\" text-anchor=\"middle\" fill=\"#e9ecf1\">Головна</text>\n<g transform=\"translate(146 714)\" stroke=\"#929baa\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"-2\" cy=\"-1\" r=\"7\"/><path d=\"m3 4 7 7\"/></g>\n<text x=\"146\" y=\"744\" font-size=\"11\" text-anchor=\"middle\" fill=\"#929baa\">Пошук</text>\n<g transform=\"translate(244 714)\" stroke=\"#929baa\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M-10-7h8l3 3h9v14h-20Z\"/></g>\n<text x=\"244\" y=\"744\" font-size=\"11\" text-anchor=\"middle\" fill=\"#929baa\">Файли</text>\n<g transform=\"translate(342 714)\" stroke=\"#929baa\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cy=\"-4\" r=\"4\"/><path d=\"M-9 10q0-9 9-9t9 9\"/></g>\n<text x=\"342\" y=\"744\" font-size=\"11\" text-anchor=\"middle\" fill=\"#929baa\">Акаунт</text>\n</svg>\n";
 const cut = (re) => { const m = REFERENCE.match(re); if (!m) throw new Error("APERTURE reference: part missing"); return m[0]; };
@@ -139,4 +139,48 @@ export const homeLink = (href) => `<a class="ap-level-home" href="${esc(href)}" 
 export function navBarHtml(href, current = "home") {
   return NAV.map((n) => { const on = n.id === current, ink = on ? NAV_INK.current : NAV_INK.other;
     return `<a href="${esc(href[n.id] ?? "#")}" class="nav-ref"${on ? ' aria-current="page"' : ""}>${navSvg(n.id, 24, on)}<span style="color:${ink.label}">${esc(n.label)}</span></a>`; }).join("");
+}
+
+// ── YAB HOME (NEXT-004): the owner's approved home screen of YAB, YAB-HOME-OWNER-REFERENCE-001 (IMG_4282.webp, 1320x1516,
+// SHA-256 in DS_VERSION.json "yab_reference" (served copies carry no 64-hex string), owner upload 2026-12-14 20:33Z). The raster is not
+// edited and not embedded; these are VECTOR CANDIDATES fitted to it by least squares (yuvi-workspace design/yab-home/fit_reference.py
+// → fit.json; 1 CSS px = 3 raster px, frame width 440). Every number below is a fitted value / 3, rounded to 0.001.
+// Status: CANDIDATE for owner acceptance (the raster is the reference; the vectors need comparison and acceptance).
+export const YAB_HOME = {
+  reference: { file: "YAB-HOME-OWNER-REFERENCE-001.webp", sha256_prefix: "e69cd004bdb8ec51", px: [1320, 1516], css_scale: 3, frame: 440 },
+  text: { question: "Що потрібно виконати?", placeholder: "Введи завдання...", run: "Виконати" },
+  // centres in the 440-wide frame (CSS px): mark, symbol row, label baseline
+  at: { mark: [220.002, 86.852], symbols: [[105.667, 404.432], [220.004, 404.426], [334.347, 404.831]], labelBaseline: 448.67 },
+};
+// three section symbols of YAB, in their own colours (flat in the raster: median stroke colour of the core pixels)
+export const YAB_SYMBOL = {
+  tasks: { label: "Завдання", ink: "#97b3ed", sw: 1.072,
+    body: '<rect x="4.1" y="3.062" width="31.8" height="33.876" rx="3.261"/><path d="M11.526 14.707H28.409M11.526 22.119H28.409M11.526 29.531H23.121" stroke-width="1.118" stroke-linecap="butt"/>' },
+  evolution: { label: "Еволюція", ink: "#ada1e9", sw: 1.079,
+    body: '<path d="M4.111 19.533A15.889 15.889 0 1 1 20 35.889A9.515 9.515 0 1 1 29.5 25.841"/><circle cx="20" cy="20.009" r="3.16"/>' },
+  capabilities: { label: "Здібності", ink: "#8cdfef", sw: 1.068,
+    body: '<path d="M20 2.086 35.933 11.043V28.957L20 37.914 4.067 28.957V11.043Z"/><path d="M4.067 11.043 20 20 35.933 11.043M20 20V37.914"/>' },
+};
+// one YAB section symbol, inline (no tile), 40-unit box centred on the fitted centre; px = rendered size
+export function yabSymbolSvg(id, px = 40) {
+  const s = YAB_SYMBOL[id]; if (!s) throw new Error("unknown YAB symbol " + id);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="${px}" height="${px}" class="yv-sym yab-sym yab-sym--${id}" aria-hidden="true" fill="none" stroke="${s.ink}" stroke-width="${s.sw}" stroke-linecap="round" stroke-linejoin="round">${s.body}</svg>`;
+}
+// the HOME ring: thin gradient ring + faint outer ring (radial profile of the raster: peak r 24.37, outer r 26.33). Not the PWA
+// icon (docs/yab-pwa ICONS.json stays unchanged): this is the ring drawn in the approved HOME composition.
+export function yabMarkSvg(px = 60) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60" width="${px}" height="${px}" class="yab-mark-svg" aria-hidden="true" fill="none">` +
+    `<defs><linearGradient id="yab-mark-g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#c8cde8"/><stop offset=".35" stop-color="#a2b2de"/><stop offset=".7" stop-color="#7896d4"/><stop offset="1" stop-color="#8aa2e4"/></linearGradient></defs>` +
+    `<circle cx="30" cy="30" r="26.33" stroke="#10121a" stroke-width="1"/><circle cx="30" cy="30" r="24.372" stroke="url(#yab-mark-g)" stroke-width="1.259"/></svg>`;
+}
+// The YAB home composition as semantic HTML (one question = h1 labelling the one field, one action, three sections). Geometry and
+// colours are in aperture.css (.yab-home*). extra: sections after the three (variant B only; not active by default, not approved).
+export function yabHomeHtml({ value = "", sections, extra = [], ids = {} } = {}) {
+  const t = YAB_HOME.text, I = { form: "yab-form", input: "yab-input", run: "yab-run", q: "yab-q", ...ids };
+  const secs = [...sections.map((s) => ({ ...s, svg: yabSymbolSvg(s.sym) })), ...extra.map((s) => ({ ...s, svg: s.svg }))];
+  return `<div class="yab-home" data-n="${secs.length}"><span class="yab-home__mark">${yabMarkSvg(60)}</span>` +
+    `<form class="yab-home__form" id="${esc(I.form)}" autocomplete="off"><h1 class="yab-home__q" id="${esc(I.q)}">${esc(t.question)}</h1>` +
+    `<textarea class="yab-home__field" id="${esc(I.input)}" aria-labelledby="${esc(I.q)}" placeholder="${esc(t.placeholder)}">${esc(value)}</textarea>` +
+    `<button class="yab-home__run" id="${esc(I.run)}" type="submit">${esc(t.run)}</button></form>` +
+    `<nav class="yab-home__secs" aria-label="Розділи YAB">${secs.map((s) => `<a class="yab-home__sec" href="${esc(s.href)}"${s.id ? ` id="${esc(s.id)}"` : ""}>${s.svg}<span>${esc(s.label)}</span></a>`).join("")}</nav></div>`;
 }

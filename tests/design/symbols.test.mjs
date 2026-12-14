@@ -11,7 +11,7 @@ const V = JSON.parse(readFileSync(ROOT + "s/assets/ds/DS_VERSION.json", "utf8"))
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
 test("REFERENCE is the owner's FRESH-006-reference.svg byte for byte", () => assert.equal(sha(S.REFERENCE), V.reference.svg_sha256));
-test("DS is a CANDIDATE, kept apart from the approved line", () => { assert.equal(V.channel, "candidate"); assert.match(V.version, /^0\.3\.0-aperture\.5$/); });
+test("DS is a CANDIDATE, kept apart from the approved line", () => { assert.equal(V.channel, "candidate"); assert.match(V.version, /^0\.3\.0-aperture\.6$/); });
 test("four section symbols and four nav symbols, all cut from REFERENCE (no second drawing)", () => {
   assert.deepEqual(S.SECTION.map((x) => x.id), ["products", "technologies", "research", "developments"]);
   assert.deepEqual(S.NAV.map((x) => x.id), ["home", "search", "files", "account"]);
@@ -104,4 +104,27 @@ test("aperture.css: a heading never draws a focus ring; every control keeps a vi
 test("a level can carry Головна (one tap) where the product has no bottom bar; default stays the reference", () => {
   const h = S.levelHtml({ title: "Еволюція", back: "#y", home: "#y", items: [{ href: "#a", label: "Відкриття", sym: "research" }, { href: "#b", label: "Кандидати", sym: "evolution" }] });
   assert.match(h, /<a class="ap-level-home" href="#y" aria-label="Головна">/); assert.doesNotMatch(S.levelHtml({ title: "x", back: "#s", items: [] }), /ap-level-home/);
+});
+// ── NEXT-004: YAB HOME vector candidates fitted to YAB-HOME-OWNER-REFERENCE-001 ──
+test("YAB HOME: bound to the owner's raster by its SHA-256 (the raster stays the reference)", () => {
+  assert.equal(V.yab_reference.sha256, "e69cd004bdb8ec51167fc9add218079ebdf9e1d17f236264615047a3ba4068e5");
+  assert.ok(V.yab_reference.sha256.startsWith(S.YAB_HOME.reference.sha256_prefix) && S.YAB_HOME.reference.sha256_prefix.length === 16);
+  assert.doesNotMatch(readFileSync(ROOT + "s/assets/ds/symbols.js", "utf8"), /\b[0-9a-f]{64}\b/, "served file carries no 64-hex string");
+  assert.deepEqual(S.YAB_HOME.reference.px, [1320, 1516]); assert.equal(S.YAB_HOME.reference.frame * S.YAB_HOME.reference.css_scale, 1320);
+  assert.deepEqual(S.YAB_HOME.text, { question: "Що потрібно виконати?", placeholder: "Введи завдання...", run: "Виконати" });
+});
+test("YAB symbols: exactly the three approved sections, own flat colour, no tile/fill, never in aperture.css", () => {
+  assert.deepEqual(Object.entries(S.YAB_SYMBOL).map(([k, v]) => [k, v.label]), [["tasks", "Завдання"], ["evolution", "Еволюція"], ["capabilities", "Здібності"]]);
+  for (const k of Object.keys(S.YAB_SYMBOL)) { const svg = S.yabSymbolSvg(k); assert.match(svg, /fill="none"/); assert.doesNotMatch(svg, /<rect[^>]*fill="#|background/);
+    assert.ok(!APCSS.toLowerCase().includes(S.YAB_SYMBOL[k].ink)); assert.equal([...svg.matchAll(/#[0-9a-f]{6}/g)].length, 1, "one colour per symbol"); }
+  assert.throws(() => S.yabSymbolSvg("discover"));
+});
+test("YAB home composition: one question labels the one field, one action, three sections; no intent or format buttons", () => {
+  const h = S.yabHomeHtml({ sections: [["#t", "Завдання", "tasks"], ["#e", "Еволюція", "evolution"], ["#c", "Здібності", "capabilities"]].map(([href, label, sym]) => ({ href, label, sym })) });
+  assert.equal((h.match(/<h1/g) ?? []).length, 1); assert.equal((h.match(/<textarea/g) ?? []).length, 1); assert.equal((h.match(/<button/g) ?? []).length, 1);
+  assert.match(h, /<textarea[^>]*aria-labelledby="yab-q"/); assert.match(h, /<h1 class="yab-home__q" id="yab-q">Що потрібно виконати\?<\/h1>/);
+  assert.equal((h.match(/class="yab-home__sec"/g) ?? []).length, 3); assert.match(h, /data-n="3"/);
+  for (const w of ["Виконай", "Поясни", "Навчи мене", "Коротко", "На прикладі", "Покроково", "disabled"]) assert.ok(!h.includes(w), w);
+  const b = S.yabHomeHtml({ sections: [{ href: "#t", label: "Завдання", sym: "tasks" }], extra: [{ href: "#d", label: "Відкриття", svg: "<svg></svg>" }] });
+  assert.match(b, /data-n="2"/);
 });
