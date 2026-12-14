@@ -6,7 +6,7 @@
 //   D-09: first frame + motion scheme + short description; video only after the choice.
 //   D-03 / CTX-0014: compact Simple/Pro switch top-centre; «Доручити системі» inside Simple; go back and change a choice.
 //   D-10: approval is Так/Ні with details, going back and edits.
-import { iconSvg } from "/s/assets/ds/icons.js?v=5c5666c374";
+import { iconSvg } from "/s/assets/ds/icons.js?v=2424819d03";
 
 const app = document.getElementById("app");
 const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag);

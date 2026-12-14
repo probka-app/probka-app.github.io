@@ -11,7 +11,7 @@ const V = JSON.parse(readFileSync(ROOT + "s/assets/ds/DS_VERSION.json", "utf8"))
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
 test("REFERENCE is the owner's FRESH-006-reference.svg byte for byte", () => assert.equal(sha(S.REFERENCE), V.reference.svg_sha256));
-test("DS is a CANDIDATE, kept apart from the approved line", () => { assert.equal(V.channel, "candidate"); assert.match(V.version, /^0\.3\.0-aperture\.4$/); });
+test("DS is a CANDIDATE, kept apart from the approved line", () => { assert.equal(V.channel, "candidate"); assert.match(V.version, /^0\.3\.0-aperture\.5$/); });
 test("four section symbols and four nav symbols, all cut from REFERENCE (no second drawing)", () => {
   assert.deepEqual(S.SECTION.map((x) => x.id), ["products", "technologies", "research", "developments"]);
   assert.deepEqual(S.NAV.map((x) => x.id), ["home", "search", "files", "account"]);
@@ -100,4 +100,8 @@ test("the bottom bar on every level is the reference's four items with the refer
 test("aperture.css: a heading never draws a focus ring; every control keeps a visible keyboard focus", () => {
   assert.match(APCSS, /h1, h2, h3, \.ap-title, \.ap-level-title, \.yv-nav__title\):focus \{ outline: none; box-shadow: none; \}/);
   const C = readFileSync(ROOT + "s/assets/ds/components.css", "utf8"); assert.match(C, /:focus-visible:not\(\[tabindex="-1"\]\) \{/); assert.doesNotMatch(C, /\n:focus-visible \{/); assert.doesNotMatch(C, /nav__title:focus-visible/); assert.match(APCSS, /\.ap-item:focus-visible/); assert.match(APCSS, /outline: 2px solid var\(--ap-ink\)/);
+});
+test("a level can carry Головна (one tap) where the product has no bottom bar; default stays the reference", () => {
+  const h = S.levelHtml({ title: "Еволюція", back: "#y", home: "#y", items: [{ href: "#a", label: "Відкриття", sym: "research" }, { href: "#b", label: "Кандидати", sym: "evolution" }] });
+  assert.match(h, /<a class="ap-level-home" href="#y" aria-label="Головна">/); assert.doesNotMatch(S.levelHtml({ title: "x", back: "#s", items: [] }), /ap-level-home/);
 });

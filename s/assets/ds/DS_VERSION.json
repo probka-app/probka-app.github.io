@@ -1,12 +1,13 @@
 {
   "name": "YuVi Design System",
-  "version": "0.3.0-aperture.4",
+  "version": "0.3.0-aperture.5",
   "channel": "candidate",
   "status": "APERTURE (YUVI-DESIGN-APERTURE-003/004) refined by FRESH-003..006 (YUVI-APERTURE-IMPLEMENT-001): universal symbol catalogue symbols.js built byte-for-byte on the owner's home-screen reference FRESH-006. CANDIDATE for owner acceptance on a real iPhone; not approved tokens, not merged, not in production",
   "previous": {
-    "version": "0.3.0-aperture.3",
-    "status": "candidate PERCEPTION-AUDIT-001, returned by the owner with comments 2026-12-14 (PERCEPTION-AUDIT-002); commit 53b984e"
+    "version": "0.3.0-aperture.4",
+    "status": "candidate PERCEPTION-AUDIT-002, shown to the owner 2026-12-14 (NEXT-001: continue, not approved); commit b086107"
   },
+  "yab": "DISCOVERY-LEARNING Preview: levelHtml(home) = Головна one tap where a product has no bottom bar (the approved YAB home has none)",
   "navigation": "PERCEPTION-AUDIT-002 + NAVIGATION-001: levelHtml() = one screen one level in the composition of FRESH-006 (title, symbols with short labels in open space, reference bottom bar, Назад, Головна one tap); headings never draw a focus ring",
   "perception": "PERCEPTION-AUDIT-001: aperture.css = one set of screen rules (context title, proximity groups, reference type scale on the person's text size, state + next action, problem, focus, home accessibility profile)",
   "reference": {
@@ -68,7 +69,7 @@
     "variants.css": "7cfd4da76e244ee43b91113103935c9a73200f5049e9500e3d1e60dcd3c30121",
     "icons.js": "ac59cf889904ae4a149b4b2ef371afd9049f2fe5de56e2d751235f983734e229",
     "aperture-mark.svg": "228ac4624b4fc13fc83ee78c8ab8aa90b8b4b78a92d6157e414e2101dcfc7f8a",
-    "symbols.js": "8db2bb37861f4d825a5d07842826bb619e68f217f9ab5f3ba80a6b971e9a9b2c",
-    "aperture.css": "ee99a270146f8b861d02e2c25215f71e43de16503dd0625f79a18808d8fa583d"
+    "symbols.js": "25ba7368af41a129d5ad32f5816b114bc2bb5427700be80589f44668af815422",
+    "aperture.css": "848f4e4225507352e08a5eca3d2dbb2f0d591bafdfd25075c021162087f20e7c"
   }
 }
