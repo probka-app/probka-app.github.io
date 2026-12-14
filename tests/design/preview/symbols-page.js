@@ -1,5 +1,5 @@
 // preview-only: renders the APERTURE symbol catalogue with its own functions; no drawing here (IMPLEMENT-001)
-import { homeSvg, sectionSvg, navSvg, serviceSvg, SECTION, NAV, SERVICE } from "/s/assets/ds/symbols.js?v=591041fd57";
+import { homeSvg, sectionSvg, navSvg, serviceSvg, SECTION, NAV, SERVICE } from "/s/assets/ds/symbols.js?v=e8e3cac6f9";
 const $ = (id) => document.getElementById(id);
 const fig = (svg, cap) => `<figure>${svg}<figcaption>${cap}</figcaption></figure>`;
 $("sym-home").innerHTML = homeSvg({ products: "#sym-sec", technologies: "#sym-sec", research: "#sym-sec", developments: "#sym-sec", home: "#sym-home", search: "#sym-nav", files: "#sym-nav", account: "#sym-nav" });

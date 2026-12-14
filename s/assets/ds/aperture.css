@@ -60,13 +60,17 @@
 .ap-problem { display: grid; gap: var(--ap-gap-s); justify-items: start; }
 .ap-problem > p { margin: 0; color: var(--ap-ink-2); }
 .ap-problem > .ap-why { color: var(--ap-ink-3); font-size: var(--ap-label); }
+/* AUDIT-002: a reason or technical detail is disclosed on request (details/summary), never shown by default */
+.ap-why > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--ap-ink-2); list-style: none; }
+.ap-why > summary::-webkit-details-marker { display: none; }
+.ap-why > p { margin: 0; }
 
 /* focus: programmatic focus on a heading draws nothing, keyboard focus on anything actionable always does */
 /* PERCEPTION-AUDIT-002: the blue outlines around titles on iPhone were the browser's focus ring on the heading that the app
    focuses after each route change (tabindex="-1", so that VoiceOver starts at the new context). A heading is not a control:
    it never draws a ring, in any browser heuristic. Keyboard focus on every control still draws one (below). */
 [tabindex="-1"]:focus, .ap-title:focus, .ap-level-title:focus, h1:focus { outline: none; }
-.ap-row:focus-visible, .ap-back:focus-visible, .ap-next:focus-visible, .yv-hit:focus-visible, .ap-item:focus-visible, .ap-level-back:focus-visible { outline: 2px solid var(--ap-ink); outline-offset: 2px; border-radius: 6px; }
+.ap-row:focus-visible, .ap-back:focus-visible, .ap-next:focus-visible, .yv-hit:focus-visible, .ap-item:focus-visible, .ap-level-back:focus-visible, .ap-why > summary:focus-visible { outline: 2px solid var(--ap-ink); outline-offset: 2px; border-radius: 6px; }
 
 /* home: the reference picture in the standard profile; the same symbols as semantic HTML when the person's text is larger
    than default or the screen is narrower than the reference allows (data-ap-profile="access", set by symbols.js) */
