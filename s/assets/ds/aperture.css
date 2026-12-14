@@ -131,3 +131,33 @@ html :is([tabindex="-1"], h1, h2, h3, .ap-title, .ap-level-title, .yv-nav__title
 .yab-home__run:focus-visible, .yab-home__sec:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: none; }
 .yab-home__field:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: none; }
 html[data-ap-profile="access"] .yab-home__secs { grid-template-columns: 1fr; gap: 12px; }
+
+/* ── Workspace HOME with the universal intent field (NEXT-005 CONSOLIDATED-02) — CANDIDATE, not approved geometry ─────────────
+   Rows: title | 2×2 symbols (1fr) | field (auto) | rest (0.58fr) — the free space below the field is 0.58 of the space above it,
+   which puts the field's centre near 60–65 % of the available height (hypothesis; measured by tests/next005.e2e.mjs). Available
+   height = the visual viewport minus the bottom bar (--ap-nav-h, set by the app). Larger text: rows grow, the page scrolls,
+   nothing overlaps. Keyboard open (data-kb="1"): the root follows the visual viewport, the symbols give way, the field + action
+   sit right above the keyboard. Surfaces: only the field (graphite); the action is an outline. */
+.ap-wh { box-sizing: border-box; width: min(100%, 440px); margin: 0 auto; display: grid; grid-template-rows: auto minmax(min-content, 1fr) auto minmax(0, .58fr);
+  min-height: calc(var(--ap-vvh, 100dvh) - var(--ap-nav-h, 0px)); padding: max(clamp(calc(16 * var(--ap-u)), 5dvh, calc(48 * var(--ap-u))), env(safe-area-inset-top, 0px)) 0 var(--ap-gap-s); color: var(--ap-ink); }
+.ap-wh__title { margin: 0; text-align: center; font-weight: 400; font-size: var(--ap-title); line-height: 1.2; color: var(--ap-ink); }
+.ap-wh__secs { align-self: center; display: grid; grid-template-columns: 1fr 1fr; row-gap: clamp(calc(12 * var(--ap-u)), 4dvh, calc(40 * var(--ap-u))); margin: 0;
+  padding: clamp(calc(8 * var(--ap-u)), 2.5dvh, var(--ap-gap)) 6.4%; list-style: none; } /* short screens: gaps shrink first, symbols and text never */
+.ap-wh__sec { display: grid; justify-items: center; gap: calc(10 * var(--ap-u)); min-height: 44px; padding: var(--ap-gap-s); color: var(--ap-ink-2); text-decoration: none;
+  font-weight: 400; font-size: var(--ap-label); line-height: 1.25; text-align: center; overflow-wrap: anywhere; border-radius: 12px; }
+.ap-wh__form { display: grid; margin: 0 12.84%; }
+.ap-wh__ctx { display: flex; gap: var(--ap-gap-s); align-items: baseline; margin: 0 0 calc(10 * var(--ap-u)); min-width: 0; font-size: calc(13 * var(--ap-u)); line-height: 1.35; }
+.ap-wh__ctx a { color: var(--ap-ink-2); text-decoration: none; min-height: 24px; }
+.ap-wh__ctx a:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-wh__ctx .ap-wh__all { flex: none; color: var(--ap-ink-3); }
+.ap-wh__field { box-sizing: border-box; width: 100%; min-height: 48px; padding: 10px 16px; background: #0c1013; color: #fff; border: 1px solid #3d3f45; border-radius: 18px;
+  font-family: inherit; font-weight: 400; font-size: calc(16 * var(--ap-u)); line-height: 1.35; }
+.ap-wh__field::placeholder { color: #a9b2b6; font-size: calc(14 * var(--ap-u)); opacity: 1; }
+.ap-wh__run { box-sizing: border-box; min-height: 44px; margin: calc(12 * var(--ap-u)) 0 0; padding: 0 16px; background: #000; color: #fff; border: 1px solid #bbc6db; border-radius: 999px;
+  font-family: inherit; font-weight: 400; font-size: calc(14 * var(--ap-u)); line-height: 1.2; cursor: pointer; }
+.ap-wh__sec:focus-visible, .ap-wh__run:focus-visible, .ap-wh__field:focus-visible, .ap-wh__ctx a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: none; }
+.ap-wh[data-kb="1"] { position: fixed; left: 0; right: 0; top: var(--ap-vvt, 0px); height: var(--ap-vvh, 100dvh); min-height: 0; grid-template-rows: auto 1fr auto 0; padding-top: var(--ap-gap-s); overflow: hidden; }
+.ap-wh[data-kb="1"] .ap-wh__secs { visibility: hidden; }
+.ap-wh[data-kb="1"] .ap-wh__form { padding-bottom: calc(12 * var(--ap-u)); }
+[data-ap-profile="access"] .ap-wh__form { margin: 0 calc(20 * var(--ap-u)); }
+@media (prefers-reduced-motion: reduce) { .ap-wh * { transition: none !important; animation: none !important; } }

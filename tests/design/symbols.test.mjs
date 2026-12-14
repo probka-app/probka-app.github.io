@@ -11,7 +11,7 @@ const V = JSON.parse(readFileSync(ROOT + "s/assets/ds/DS_VERSION.json", "utf8"))
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
 test("REFERENCE is the owner's FRESH-006-reference.svg byte for byte", () => assert.equal(sha(S.REFERENCE), V.reference.svg_sha256));
-test("DS is a CANDIDATE, kept apart from the approved line", () => { assert.equal(V.channel, "candidate"); assert.match(V.version, /^0\.3\.0-aperture\.6$/); });
+test("DS is a CANDIDATE, kept apart from the approved line", () => { assert.equal(V.channel, "candidate"); assert.match(V.version, /^0\.3\.0-aperture\.7$/); });
 test("four section symbols and four nav symbols, all cut from REFERENCE (no second drawing)", () => {
   assert.deepEqual(S.SECTION.map((x) => x.id), ["products", "technologies", "research", "developments"]);
   assert.deepEqual(S.NAV.map((x) => x.id), ["home", "search", "files", "account"]);
@@ -127,4 +127,18 @@ test("YAB home composition: one question labels the one field, one action, three
   for (const w of ["Виконай", "Поясни", "Навчи мене", "Коротко", "На прикладі", "Покроково", "disabled"]) assert.ok(!h.includes(w), w);
   const b = S.yabHomeHtml({ sections: [{ href: "#t", label: "Завдання", sym: "tasks" }], extra: [{ href: "#d", label: "Відкриття", svg: "<svg></svg>" }] });
   assert.match(b, /data-n="2"/);
+});
+test("NEXT-005 Workspace HOME: four open symbols 2×2, one field + one outline action, at most one context line, no fifth symbol", () => {
+  const href = { products: "#a", technologies: "#b", research: "#c", developments: "#d" };
+  const none = S.intentHomeHtml(href), one = S.intentHomeHtml(href, { context: { href: "#w-item-W1", text: "Потребує твого рішення: X", allHref: "#w-all" }, value: "<b>x</b>" });
+  for (const h of [none, one]) {
+    assert.equal((h.match(/class="ap-wh__sec"/g) ?? []).length, 4);
+    assert.equal((h.match(/<input /g) ?? []).length, 1); assert.equal((h.match(/<button /g) ?? []).length, 1);
+    assert.match(h, /aria-label="Що потрібно відкрити або виконати\?"/); assert.doesNotMatch(h, /<script|onclick=|style="/);
+  }
+  assert.doesNotMatch(none, /ap-wh__ctx/, "nothing current → no context line (the space is not filled)");
+  assert.equal((one.match(/class="ap-wh__ctx"/g) ?? []).length, 1);
+  assert.match(one, /value="&lt;b&gt;x&lt;\/b&gt;"/, "typed text is escaped");
+  const order = ["ap-wh__title", "ap-wh__secs", "ap-wh__form", "ap-wh__rest"].map((c) => none.indexOf(c));
+  assert.deepEqual([...order].sort((a, b) => a - b), order, "title, symbols, field, rest — field is not at the top");
 });

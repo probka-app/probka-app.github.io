@@ -13,7 +13,7 @@
 // Rules (checked by tools/check_legacy.py and the Workspace gate): section colours only inside this file; inline marks never sit
 // on a square tile; a section symbol is never larger than the home-screen ring (42.31 of 60, FRESH-005); status keeps its own colours.
 // Status: CANDIDATE for owner acceptance on a real iPhone. Not an approved token set, not production.
-import { ICONS as STUDIO_ICONS } from "./icons.js?v=d003277f4f";
+import { ICONS as STUDIO_ICONS } from "./icons.js?v=367803cb65";
 export { STUDIO_ICONS };
 export const REFERENCE = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 390 780\" width=\"390\" height=\"780\" font-family=\"system-ui, -apple-system, sans-serif\">\n<defs><linearGradient id=\"reference60\" x1=\"0\" y1=\"0\" x2=\".9\" y2=\"1\"><stop stop-color=\"#d9f8ff\"/><stop offset=\".55\" stop-color=\"#1b8fa7\"/><stop offset=\"1\" stop-color=\"#7ce7ff\"/></linearGradient><linearGradient id=\"reference61\" x1=\"0\" y1=\"0\" x2=\".9\" y2=\"1\"><stop stop-color=\"#d9e7ff\"/><stop offset=\".55\" stop-color=\"#4e74c9\"/><stop offset=\"1\" stop-color=\"#8fb3ff\"/></linearGradient><linearGradient id=\"reference62\" x1=\"0\" y1=\"0\" x2=\".9\" y2=\"1\"><stop stop-color=\"#e7dfff\"/><stop offset=\".55\" stop-color=\"#6d52d9\"/><stop offset=\"1\" stop-color=\"#b59cff\"/></linearGradient><linearGradient id=\"reference63\" x1=\"0\" y1=\"0\" x2=\".9\" y2=\"1\"><stop stop-color=\"#fff0d9\"/><stop offset=\".55\" stop-color=\"#a96d1e\"/><stop offset=\"1\" stop-color=\"#ffc56a\"/></linearGradient></defs>\n<rect width=\"390\" height=\"780\" fill=\"#000000\"/>\n<text x=\"195\" y=\"55\" fill=\"#edf0f5\" font-size=\"18\" font-weight=\"400\" text-anchor=\"middle\">Робочий простір</text>\n<g transform=\"translate(92 275)\" stroke=\"url(#reference60)\" stroke-width=\"1.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"#000000\"><path d=\"M18 1 34 10V28L18 37 2 28V10Z\"/><path d=\"M2 10 18 19 34 10M18 19V37\" fill=\"none\" opacity=\".8\"/></g>\n<text x=\"110\" y=\"334\" fill=\"#e9ecf1\" text-anchor=\"middle\" font-size=\"14\">Продукти</text>\n<g transform=\"translate(262 275)\" stroke=\"url(#reference61)\" stroke-width=\"1.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"#000000\"><circle cx=\"18\" cy=\"19\" r=\"17\"/><circle cx=\"18\" cy=\"19\" r=\"7\" stroke-width=\".9\"/></g>\n<text x=\"280\" y=\"334\" fill=\"#e9ecf1\" text-anchor=\"middle\" font-size=\"14\">Технології</text>\n<g transform=\"translate(92 425)\" stroke=\"url(#reference62)\" stroke-width=\"1.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"#000000\"><path d=\"M18 1 36 19 18 37 0 19Z\"/><circle cx=\"18\" cy=\"19\" r=\"5\"/></g>\n<text x=\"110\" y=\"484\" fill=\"#e9ecf1\" text-anchor=\"middle\" font-size=\"14\">Дослідження</text>\n<g transform=\"translate(262 425)\" stroke=\"url(#reference63)\" stroke-width=\"1.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"#000000\"><path d=\"M8 3H28L36 19 28 35H8L0 19Z\"/><path d=\"m14 12-7 7 7 7m8-14 7 7-7 7\" fill=\"none\" stroke-width=\".9\"/></g>\n<text x=\"280\" y=\"484\" fill=\"#e9ecf1\" text-anchor=\"middle\" font-size=\"14\">Розробки</text>\n<g transform=\"translate(48 714)\" stroke=\"#dce4ee\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m-9 0 9-8 9 8M-7-1v11h4V4h6v6h4V-1\"/></g>\n<text x=\"48\" y=\"744\" font-size=\"11\" text-anchor=\"middle\" fill=\"#e9ecf1\">Головна</text>\n<g transform=\"translate(146 714)\" stroke=\"#929baa\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"-2\" cy=\"-1\" r=\"7\"/><path d=\"m3 4 7 7\"/></g>\n<text x=\"146\" y=\"744\" font-size=\"11\" text-anchor=\"middle\" fill=\"#929baa\">Пошук</text>\n<g transform=\"translate(244 714)\" stroke=\"#929baa\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M-10-7h8l3 3h9v14h-20Z\"/></g>\n<text x=\"244\" y=\"744\" font-size=\"11\" text-anchor=\"middle\" fill=\"#929baa\">Файли</text>\n<g transform=\"translate(342 714)\" stroke=\"#929baa\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cy=\"-4\" r=\"4\"/><path d=\"M-9 10q0-9 9-9t9 9\"/></g>\n<text x=\"342\" y=\"744\" font-size=\"11\" text-anchor=\"middle\" fill=\"#929baa\">Акаунт</text>\n</svg>\n";
 const cut = (re) => { const m = REFERENCE.match(re); if (!m) throw new Error("APERTURE reference: part missing"); return m[0]; };
@@ -183,4 +183,35 @@ export function yabHomeHtml({ value = "", sections, extra = [], ids = {} } = {})
     `<textarea class="yab-home__field" id="${esc(I.input)}" aria-labelledby="${esc(I.q)}" placeholder="${esc(t.placeholder)}">${esc(value)}</textarea>` +
     `<button class="yab-home__run" id="${esc(I.run)}" type="submit">${esc(t.run)}</button></form>` +
     `<nav class="yab-home__secs" aria-label="Розділи YAB">${secs.map((s) => `<a class="yab-home__sec" href="${esc(s.href)}"${s.id ? ` id="${esc(s.id)}"` : ""}>${s.svg}<span>${esc(s.label)}</span></a>`).join("")}</nav></div>`;
+}
+
+// ── Workspace HOME with one universal intent field (NEXT-005 CONSOLIDATED-02, owner 2026-12-14 22:23Z) ─────────────────────
+// CANDIDATE for owner acceptance, not approved geometry. The title and the four open symbols 2×2 of FRESH-006 stay; one field
+// «Що потрібно відкрити або виконати?» with an outline «Виконати» sits a little below the middle: the free space is split so the
+// field's centre lands near 60–65 % of the available height with the keyboard closed (a proportion, not a fixed coordinate,
+// aperture.css .ap-wh). With the keyboard open (followVisualViewport) the field and the action sit right above it, the symbols
+// give way for the time being; the field is the same element, so typed text is never lost. At most ONE context line above the
+// field ({ href, text } + optional { allHref }), never a list of cards; nothing when there is nothing current.
+export function intentHomeHtml(href, { title = "Робочий простір", question = "Що потрібно відкрити або виконати?", run = "Виконати", value = "",
+  context = null, ids = {} } = {}) {
+  const I = { form: "ap-wh-form", input: "ap-wh-input", run: "ap-wh-run", ctx: "ap-wh-ctx", ...ids };
+  const sec = (s) => `<li><a class="ap-wh__sec" href="${esc(href[s.id] ?? "#")}">${sectionSvg(s.id, 36)}<span>${esc(s.label)}</span></a></li>`;
+  const ctx = context ? `<p class="ap-wh__ctx" id="${esc(I.ctx)}"><a href="${esc(context.href)}">${esc(context.text)}</a>${context.allHref ? `<a class="ap-wh__all" href="${esc(context.allHref)}">${esc(context.allText ?? "Усі роботи")}</a>` : ""}</p>` : "";
+  return `<div class="ap-wh" data-kb="0"><h1 class="ap-wh__title">${esc(title)}</h1><ul class="ap-wh__secs" aria-label="Розділи">${SECTION.map(sec).join("")}</ul>` +
+    `<form class="ap-wh__form" id="${esc(I.form)}" autocomplete="off">${ctx}<input class="ap-wh__field" id="${esc(I.input)}" type="text" enterkeyhint="go" autocapitalize="sentences" ` +
+    `aria-label="${esc(question)}" placeholder="${esc(question)}" value="${esc(value)}"><button class="ap-wh__run" id="${esc(I.run)}" type="submit">${esc(run)}</button></form>` +
+    `<div class="ap-wh__rest" aria-hidden="true"></div></div>`;
+}
+// Keyboard: follows window.visualViewport (Safari shrinks it, not the layout viewport). data-kb="1" only while the field has focus
+// AND the visual viewport is at least 120 px shorter than the window (a real on-screen keyboard; a hardware keyboard changes
+// nothing). Sets --ap-vvh / --ap-vvt on the root. Stops by itself when the root leaves the document. Returns a stop function.
+export function followVisualViewport(root, field, { onChange } = {}) {
+  const vv = globalThis.visualViewport, w = globalThis;
+  const upd = () => { if (!root.isConnected) return stop();
+    const h = vv ? vv.height : w.innerHeight, top = vv ? vv.offsetTop : 0, kb = !!vv && w.document.activeElement === field && w.innerHeight - h >= 120;
+    root.style.setProperty("--ap-vvh", h + "px"); root.style.setProperty("--ap-vvt", top + "px");
+    if (root.dataset.kb !== (kb ? "1" : "0")) { root.dataset.kb = kb ? "1" : "0"; onChange?.(kb); } };
+  const stop = () => { vv?.removeEventListener("resize", upd); vv?.removeEventListener("scroll", upd); w.removeEventListener("resize", upd); field.removeEventListener("focus", upd); field.removeEventListener("blur", upd); };
+  vv?.addEventListener("resize", upd); vv?.addEventListener("scroll", upd); w.addEventListener("resize", upd); field.addEventListener("focus", upd); field.addEventListener("blur", upd);
+  upd(); return stop;
 }

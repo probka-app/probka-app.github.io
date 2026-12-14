@@ -1,13 +1,13 @@
 {
   "name": "YuVi Design System",
-  "version": "0.3.0-aperture.6",
+  "version": "0.3.0-aperture.7",
   "channel": "candidate",
   "status": "APERTURE (YUVI-DESIGN-APERTURE-003/004) refined by FRESH-003..006 (YUVI-APERTURE-IMPLEMENT-001): universal symbol catalogue symbols.js built byte-for-byte on the owner's home-screen reference FRESH-006. CANDIDATE for owner acceptance on a real iPhone; not approved tokens, not merged, not in production",
   "previous": {
-    "version": "0.3.0-aperture.5",
-    "status": "candidate DISCOVERY-LEARNING, shown to the owner 2026-12-14 (NEXT-004: acceptance pending, not approved); commit 48c907f"
+    "version": "0.3.0-aperture.6",
+    "status": "candidate NEXT-004 (YAB HOME vectors), shown to the owner 2026-12-14; acceptance pending, not approved; commit 8f46a1e"
   },
-  "yab": "DISCOVERY-LEARNING Preview: levelHtml(home) = Головна one tap where a product has no bottom bar (the approved YAB home has none). NEXT-004: YAB_HOME / YAB_SYMBOL / yabSymbolSvg / yabMarkSvg / yabHomeHtml + .yab-home* = vector candidates fitted to YAB-HOME-OWNER-REFERENCE-001 (sha256 e69cd004…); the raster stays the reference",
+  "yab": "NEXT-005: intentHomeHtml + followVisualViewport + .ap-wh* = Workspace HOME candidate with one universal intent field near 60-65 % height and a keyboard state (proposal, not approved geometry). DISCOVERY-LEARNING Preview: levelHtml(home) = Головна one tap where a product has no bottom bar (the approved YAB home has none). NEXT-004: YAB_HOME / YAB_SYMBOL / yabSymbolSvg / yabMarkSvg / yabHomeHtml + .yab-home* = vector candidates fitted to YAB-HOME-OWNER-REFERENCE-001 (sha256 e69cd004…); the raster stays the reference",
   "yab_reference": {
     "what": "YAB-HOME-OWNER-REFERENCE-001.webp (IMG_4282), owner upload 2026-12-14 20:33Z, 1320x1516",
     "sha256": "e69cd004bdb8ec51167fc9add218079ebdf9e1d17f236264615047a3ba4068e5",
@@ -74,7 +74,7 @@
     "variants.css": "7cfd4da76e244ee43b91113103935c9a73200f5049e9500e3d1e60dcd3c30121",
     "icons.js": "ac59cf889904ae4a149b4b2ef371afd9049f2fe5de56e2d751235f983734e229",
     "aperture-mark.svg": "228ac4624b4fc13fc83ee78c8ab8aa90b8b4b78a92d6157e414e2101dcfc7f8a",
-    "symbols.js": "a95211f2d602d2cd9d8fab4e7f9618f1b0edb63ee1c9d3fafd721a35bc9166e0",
-    "aperture.css": "38af83408a17f65f1783505ca1e7932981b391afae38b73813cc1d9d3c94cd6d"
+    "symbols.js": "4d25580574115f7744702c76501fddf8c08f350285bc5921f525d3060f2397e8",
+    "aperture.css": "851f43bf780ee6aa882fcd9400d9ca674e3307f6fcbeaacae44eb59e51d61d56"
   }
 }
