@@ -1,0 +1,163 @@
+/* YuVi Design System — APERTURE screen rules (YUVI-APERTURE-PERCEPTION-AUDIT-001, DS 0.3.0-aperture.3 CANDIDATE).
+   One set of rules every screen is built from, so the home screen's philosophy (FRESH-006) carries to every level:
+   1. One calm context: one title per screen, the reference title style (18 / regular / light ink), never a heavy headline.
+   2. Space instead of frames: related things are grouped by distance (Gestalt proximity), not by boxes; a frame only where
+      a thing is one object the person acts on (a field, a decision card).
+   3. Reference type scale only: title 18, label 14, nav caption 11 (FRESH-006) + one reading size 16 for running text.
+      All sizes are multiples of --ap-u = 1/17 of the person's own text size on Apple (Dynamic Type through
+      -apple-system-body) and 1/16 elsewhere: at the default setting they are the reference pixels; with larger text
+      everything grows together and reflows (WCAG 1.4.4, 1.4.10). No fixed px for text.
+   4. Every screen says where you are, what state it is in, where it came from, and the one next action (.ap-state, .ap-next).
+   5. A problem is never a dead end: what happened, why, what you can do now (.ap-problem).
+   6. Focus is kept for every user: programmatic focus on a heading (route change, VoiceOver) draws no ring; keyboard focus
+      on anything you can act on always draws one (.ap-*:focus-visible).
+   7. Targets at least 44 × 44 CSS px (--yv-target).
+   Ink values are the reference's own (tests/design/symbols.test.mjs checks them against REFERENCE). Section colours never
+   appear here: they live only in symbols.js and only colour their own symbol. */
+:root {
+  --ap-u: calc(1rem / 16);
+  --ap-ink: #edf0f5;   /* reference title */
+  --ap-ink-2: #e9ecf1; /* reference labels */
+  --ap-ink-3: #929baa; /* reference secondary (nav, other) */
+  --ap-ink-cur: #dce4ee; /* reference current nav symbol */
+  --ap-title: calc(18 * var(--ap-u));
+  --ap-read: calc(16 * var(--ap-u));
+  --ap-label: calc(14 * var(--ap-u));
+  --ap-caption: calc(11 * var(--ap-u));
+  --ap-gap: calc(24 * var(--ap-u));   /* between groups */
+  --ap-gap-s: calc(8 * var(--ap-u));  /* inside a group */
+  --ap-line: 1.1px;                   /* reference stroke */
+}
+/* opt-in per page: <html class="ap-root">; on Apple the root size is the person's Dynamic Type size (default 17px) */
+@supports (font: -apple-system-body) { html.ap-root { font: -apple-system-body; --ap-u: calc(1rem / 17); } }
+.ap-root body { font-family: var(--yv-font); font-size: var(--ap-read); line-height: 1.45; }
+
+/* the screen shell: same frame on every level */
+.ap-screen { display: grid; gap: var(--ap-gap); min-width: 0; max-width: 40em; margin: 0 auto; width: 100%;
+  padding: max(var(--ap-gap-s), env(safe-area-inset-top, 0px)) max(calc(20 * var(--ap-u)), env(safe-area-inset-right, 0px)) max(var(--ap-gap), env(safe-area-inset-bottom, 0px)) max(calc(20 * var(--ap-u)), env(safe-area-inset-left, 0px)); }
+.ap-head { display: grid; grid-template-columns: minmax(44px, 1fr) auto minmax(44px, 1fr); align-items: center; gap: var(--ap-gap-s); min-height: 44px; }
+.ap-head > .ap-back { justify-self: start; }
+.ap-title { grid-column: 2; display: flex; align-items: center; gap: calc(10 * var(--ap-u)); margin: 0; font: 400 var(--ap-title)/1.2 var(--yv-font); color: var(--ap-ink); letter-spacing: 0; text-align: center; overflow-wrap: anywhere; }
+.ap-title .yv-sym { width: calc(24 * var(--ap-u)); height: auto; flex: none; }
+.ap-back { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; gap: 4px; color: var(--ap-ink-3); font: 400 var(--ap-label) var(--yv-font); text-decoration: none; }
+.ap-back::before { content: "‹"; font-size: 1.6em; line-height: 1; margin-top: -0.1em; }
+.ap-lead { margin: 0; color: var(--ap-ink-3); font-size: var(--ap-label); text-align: center; }
+
+/* groups: proximity, no boxes */
+.ap-group { display: grid; gap: 0; min-width: 0; }
+.ap-group > .ap-group-label { margin: 0 0 var(--ap-gap-s); color: var(--ap-ink-3); font: 400 var(--ap-label)/1.3 var(--yv-font); }
+.ap-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ap-gap-s); min-height: 44px; padding: calc(10 * var(--ap-u)) 0;
+  color: var(--ap-ink-2); text-decoration: none; font: 400 var(--ap-read)/1.3 var(--yv-font); min-width: 0; }
+.ap-row > b, .ap-row > .ap-row-t { font-weight: 400; min-width: 0; overflow-wrap: anywhere; }
+.ap-row > .ap-row-s { color: var(--ap-ink-3); font-size: var(--ap-label); text-align: right; flex: 0 1 auto; max-width: 55%; margin-left: auto; }
+.ap-row::after { content: "›"; color: var(--ap-ink-3); flex: none; }
+.ap-row + .ap-row { border-top: var(--ap-line) solid var(--yv-border); }
+
+/* state and next action: always visible, never a monitoring job */
+.ap-state { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; color: var(--ap-ink-3); font-size: var(--ap-label); }
+.ap-next { display: grid; gap: var(--ap-gap-s); color: var(--ap-ink-2); text-decoration: none; padding: calc(16 * var(--ap-u)); border: var(--ap-line) solid var(--yv-border); border-radius: var(--yv-radius); }
+.ap-next > .ap-next-q { font: 400 var(--ap-read)/1.35 var(--yv-font); color: var(--ap-ink); }
+.ap-problem { display: grid; gap: var(--ap-gap-s); justify-items: start; }
+.ap-problem > p { margin: 0; color: var(--ap-ink-2); }
+.ap-problem > .ap-why { color: var(--ap-ink-3); font-size: var(--ap-label); }
+/* AUDIT-002: a reason or technical detail is disclosed on request (details/summary), never shown by default */
+.ap-why > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--ap-ink-2); list-style: none; }
+.ap-why > summary::-webkit-details-marker { display: none; }
+.ap-why > p { margin: 0; }
+
+/* focus: programmatic focus on a heading draws nothing, keyboard focus on anything actionable always does */
+/* PERCEPTION-AUDIT-002: the blue outlines around titles on iPhone were the browser's focus ring on the heading that the app
+   focuses after each route change (tabindex="-1", so that VoiceOver starts at the new context). A heading is not a control:
+   it never draws a ring, in any browser heuristic. Keyboard focus on every control still draws one (below).
+   AUDIT-002 (F13): .3 removed only the outline while the DS drew the ring as a box-shadow (components.css :focus-visible), and
+   the check measured only the outline; both are fixed: no ring of any kind (outline or shadow) and the check reads both. */
+html :is([tabindex="-1"], h1, h2, h3, .ap-title, .ap-level-title, .yv-nav__title):focus { outline: none; box-shadow: none; }
+.ap-row:focus-visible, .ap-back:focus-visible, .ap-next:focus-visible, .yv-hit:focus-visible, .ap-item:focus-visible, .ap-level-back:focus-visible, .ap-level-home:focus-visible, .ap-why > summary:focus-visible { outline: 2px solid var(--ap-ink); outline-offset: 2px; border-radius: 6px; }
+
+/* home: the reference picture in the standard profile; the same symbols as semantic HTML when the person's text is larger
+   than default or the screen is narrower than the reference allows (data-ap-profile="access", set by symbols.js) */
+.ap-home { min-height: 100dvh; display: grid; place-items: center; background: var(--yv-bg);
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+.ap-home > svg.yv-home { display: block; width: min(100%, calc((100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 0.5)); height: auto; }
+.ap-home > .ap-home-access { display: none; }
+.ap-home > .ap-home-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
+[data-ap-profile="access"] .ap-home > .ap-home-title { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; text-align: center; padding-top: var(--ap-gap); font: 400 var(--ap-title)/1.2 var(--yv-font); color: var(--ap-ink); }
+[data-ap-profile="access"] .ap-home > svg.yv-home { display: none; }
+[data-ap-profile="access"] .ap-home { place-items: stretch; align-content: start; }
+[data-ap-profile="access"] .ap-home > .ap-home-access { display: grid; grid-template-rows: 1fr auto; min-height: calc(100dvh - 6em); gap: var(--ap-gap); padding: var(--ap-gap) calc(20 * var(--ap-u)); }
+.ap-home-access > h1 { margin: 0; text-align: center; font: 400 var(--ap-title)/1.2 var(--yv-font); color: var(--ap-ink); }
+.ap-home-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr)); gap: var(--ap-gap); align-content: center; margin: 0; padding: 0; list-style: none; }
+.ap-home-sections a, .ap-home-nav a { display: grid; justify-items: center; gap: var(--ap-gap-s); min-height: 44px; padding: var(--ap-gap-s); color: var(--ap-ink-2); text-decoration: none; font: 400 var(--ap-label)/1.25 var(--yv-font); text-align: center; overflow-wrap: anywhere; }
+.ap-home-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
+.ap-home-nav a { color: var(--ap-ink-3); font-size: var(--ap-caption); } .ap-home-nav a[aria-current="page"] { color: var(--ap-ink-2); }
+.ap-home-sections a:focus-visible, .ap-home-nav a:focus-visible { outline: 2px solid var(--ap-ink); outline-offset: 2px; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) { .ap-screen *, .ap-home * { transition: none !important; animation: none !important; } }
+
+/* ---- level screen (PERCEPTION-AUDIT-002, NAVIGATION-001): the composition of FRESH-006 for every navigation level ----------
+   390-unit frame of the reference: title at y 55; symbols in columns centred at 110 and 280 (side margins 25); rows 150 apart;
+   label 14 under a 36 symbol; open space around; the bottom bar is the reference's (rendered by the app as #nav). */
+.ap-level { min-height: calc(100dvh - 96px - env(safe-area-inset-bottom, 0px)); display: grid; grid-template-rows: auto 1fr; padding: env(safe-area-inset-top, 0px) 0 0; }
+.ap-level-top { display: grid; grid-template-columns: 64px 1fr 64px; align-items: center; min-height: calc(110 * var(--ap-u)); }
+.ap-level-back { display: grid; place-items: center; width: 44px; height: 44px; margin-left: 8px; border-radius: 22px; }
+.ap-level-home { display: grid; place-items: center; width: 44px; height: 44px; margin-right: 8px; justify-self: end; border-radius: 22px; }
+.ap-level-title { margin: 0; text-align: center; font: 400 var(--ap-title)/1.2 var(--yv-font); color: var(--ap-ink); display: flex; align-items: center; justify-content: center; gap: calc(8 * var(--ap-u)); overflow-wrap: anywhere; }
+.ap-level-title .yv-sym { width: calc(20 * var(--ap-u)); height: auto; }
+.ap-level-items { list-style: none; margin: 0; padding: 0 calc(25 / 390 * 100%); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(calc(150 * var(--ap-u)), auto); align-content: center; }
+.ap-level-items[data-n="1"] > li, .ap-level-items > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.ap-item { display: grid; justify-items: center; align-content: center; gap: calc(12 * var(--ap-u)); min-height: 96px; min-width: 112px; margin: 0 auto; padding: 8px; color: var(--ap-ink-2); text-decoration: none; font: 400 var(--ap-label)/1.25 var(--yv-font); text-align: center; overflow-wrap: anywhere; border-radius: 14px; }
+.ap-item > svg { width: calc(36 * var(--ap-u)); height: auto; }
+.ap-count { color: var(--ap-ink-3); }
+.ap-item:active { opacity: .6; }
+[data-ap-profile="access"] .ap-level-items { grid-template-columns: 1fr; }
+@media (prefers-reduced-motion: no-preference) { .ap-level-items { animation: ap-in .18s ease-out both; } @keyframes ap-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } } }
+/* YAB HOME (NEXT-004) — composition of YAB-HOME-OWNER-REFERENCE-001 (sha256 e69cd004…, 1320x1516 = 440 CSS px x3). Values are the
+   raster's measured boxes / 3 (design/yab-home/fit.json in yuvi-workspace). At 440 px wide: exact frame. Narrower: horizontal
+   proportions kept in %, vertical distances and text sizes kept in px (text never shrinks below the reference) — ADAPTIVE CANDIDATE,
+   needs comparison and acceptance. The field's typed text is 16 px so iOS Safari does not zoom on focus; the placeholder is the
+   reference 13 px. Text sizes are in --ap-u (the person's text size: 1 at the default), so larger text grows the field, action and labels. Colours: median of the raster (background #000, field #0c1013 / edge #3d3f45, action edge #bbc6db). */
+.yab-home { box-sizing: border-box; width: min(100%, 440px); margin: 0 auto; padding: env(safe-area-inset-top, 0px) 0 calc(24px + env(safe-area-inset-bottom, 0px)); background: #000; color: #fff; font-family: -apple-system, "SF Pro Text", system-ui, sans-serif; }
+.yab-home__mark { display: block; width: 60px; height: 60px; margin: 56.85px auto 0; }
+.yab-home__mark svg { display: block; }
+.yab-home__form { display: grid; margin: 0 12.84%; }
+.yab-home__q { margin: 12.69px 0 0; font-family: inherit; font-weight: 400; font-size: calc(18 * var(--ap-u)); line-height: calc(24 * var(--ap-u)); text-align: center; color: #fff; }
+.yab-home__field { box-sizing: border-box; display: block; width: 100%; height: calc(100 * var(--ap-u)); margin: 22.79px 0 0; padding: 10px 16px; resize: none; background: #0c1013; color: #fff; border: 1px solid #3d3f45; border-radius: 18px; font-family: inherit; font-weight: 400; font-size: calc(16 * var(--ap-u)); line-height: calc(22 * var(--ap-u)); }
+.yab-home__field::placeholder { color: #a9b2b6; font-size: calc(13 * var(--ap-u)); opacity: 1; }
+.yab-home__run { box-sizing: border-box; min-height: calc(45.33 * var(--ap-u)); margin: 14.33px 0 0; padding: 0 16px; background: #000; color: #fff; border: 1px solid #bbc6db; border-radius: 999px; font-family: inherit; font-weight: 400; font-size: calc(14 * var(--ap-u)); line-height: 1.2; cursor: pointer; }
+.yab-home__secs { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); width: 77.95%; margin: 48.43px auto 0; }
+.yab-home[data-n="4"] .yab-home__secs { --n: 4; width: 100%; }
+.yab-home__sec { display: grid; justify-items: center; align-content: start; min-height: 44px; text-decoration: none; color: #fff; border-radius: 12px; }
+.yab-home__sec svg { display: block; }
+.yab-home__sec span { margin-top: 10.57px; font-family: inherit; font-weight: 400; font-size: calc(13 * var(--ap-u)); line-height: calc(18 * var(--ap-u)); }
+.yab-home__run:focus-visible, .yab-home__sec:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: none; }
+.yab-home__field:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: none; }
+html[data-ap-profile="access"] .yab-home__secs { grid-template-columns: 1fr; gap: 12px; }
+
+/* ── Workspace HOME with the universal intent field (NEXT-005 CONSOLIDATED-02) — CANDIDATE, not approved geometry ─────────────
+   Rows: title | 2×2 symbols (1fr) | field (auto) | rest (0.58fr) — the free space below the field is 0.58 of the space above it,
+   which puts the field's centre near 60–65 % of the available height (hypothesis; measured by tests/next005.e2e.mjs). Available
+   height = the visual viewport minus the bottom bar (--ap-nav-h, set by the app). Larger text: rows grow, the page scrolls,
+   nothing overlaps. Keyboard open (data-kb="1"): the root follows the visual viewport, the symbols give way, the field + action
+   sit right above the keyboard. Surfaces: only the field (graphite); the action is an outline. */
+.ap-wh { box-sizing: border-box; width: min(100%, 440px); margin: 0 auto; display: grid; grid-template-rows: auto minmax(min-content, 1fr) auto minmax(0, .58fr);
+  min-height: calc(var(--ap-vvh, 100dvh) - var(--ap-nav-h, 0px)); padding: max(clamp(calc(16 * var(--ap-u)), 5dvh, calc(48 * var(--ap-u))), env(safe-area-inset-top, 0px)) 0 var(--ap-gap-s); color: var(--ap-ink); }
+.ap-wh__title { margin: 0; text-align: center; font-weight: 400; font-size: var(--ap-title); line-height: 1.2; color: var(--ap-ink); }
+.ap-wh__secs { align-self: center; display: grid; grid-template-columns: 1fr 1fr; row-gap: clamp(calc(12 * var(--ap-u)), 4dvh, calc(40 * var(--ap-u))); margin: 0;
+  padding: clamp(calc(8 * var(--ap-u)), 2.5dvh, var(--ap-gap)) 6.4%; list-style: none; } /* short screens: gaps shrink first, symbols and text never */
+.ap-wh__sec { display: grid; justify-items: center; gap: calc(10 * var(--ap-u)); min-height: 44px; padding: var(--ap-gap-s); color: var(--ap-ink-2); text-decoration: none;
+  font-weight: 400; font-size: var(--ap-label); line-height: 1.25; text-align: center; overflow-wrap: anywhere; border-radius: 12px; }
+.ap-wh__form { display: grid; margin: 0 12.84%; }
+.ap-wh__ctx { display: flex; gap: var(--ap-gap-s); align-items: baseline; margin: 0 0 calc(10 * var(--ap-u)); min-width: 0; font-size: calc(13 * var(--ap-u)); line-height: 1.35; }
+.ap-wh__ctx a { color: var(--ap-ink-2); text-decoration: none; min-height: 24px; }
+.ap-wh__ctx a:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-wh__ctx .ap-wh__all { flex: none; color: var(--ap-ink-3); }
+.ap-wh__field { box-sizing: border-box; width: 100%; min-height: 48px; padding: 10px 16px; background: #0c1013; color: #fff; border: 1px solid #3d3f45; border-radius: 18px;
+  font-family: inherit; font-weight: 400; font-size: calc(16 * var(--ap-u)); line-height: 1.35; }
+.ap-wh__field::placeholder { color: #a9b2b6; font-size: calc(14 * var(--ap-u)); opacity: 1; }
+.ap-wh__run { box-sizing: border-box; min-height: 44px; margin: calc(12 * var(--ap-u)) 0 0; padding: 0 16px; background: #000; color: #fff; border: 1px solid #bbc6db; border-radius: 999px;
+  font-family: inherit; font-weight: 400; font-size: calc(14 * var(--ap-u)); line-height: 1.2; cursor: pointer; }
+.ap-wh__sec:focus-visible, .ap-wh__run:focus-visible, .ap-wh__field:focus-visible, .ap-wh__ctx a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: none; }
+.ap-wh[data-kb="1"] { position: fixed; left: 0; right: 0; top: var(--ap-vvt, 0px); height: var(--ap-vvh, 100dvh); min-height: 0; grid-template-rows: auto 1fr auto 0; padding-top: var(--ap-gap-s); overflow: hidden; }
+.ap-wh[data-kb="1"] .ap-wh__secs { visibility: hidden; }
+.ap-wh[data-kb="1"] .ap-wh__form { padding-bottom: calc(12 * var(--ap-u)); }
+[data-ap-profile="access"] .ap-wh__form { margin: 0 calc(20 * var(--ap-u)); }
+@media (prefers-reduced-motion: reduce) { .ap-wh * { transition: none !important; animation: none !important; } }

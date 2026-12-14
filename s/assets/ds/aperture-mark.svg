@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+<!-- YuVi Design System 0.3.0 APERTURE mark (YUVI-DESIGN-APERTURE-003, start parameters, pending owner acceptance on iPhone):
+     graphite tile #25282d, corner 23/96; black void #000000, radius 33/96; edge 1.7/96 #e2ecfa → #8598b4 → #b5c7df;
+     faint halo #9aafd1, opacity .09. Original YuVi work. Render with tools/aperture_icons.mjs; do not draw icons by hand. -->
+<defs>
+<linearGradient id="e" x1="0.3" y1="0" x2="0.7" y2="1"><stop offset="0" stop-color="#e2ecfa"/><stop offset=".52" stop-color="#8598b4"/><stop offset="1" stop-color="#b5c7df"/></linearGradient>
+<filter id="h" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.2"/></filter>
+</defs>
+<rect width="96" height="96" rx="23" fill="#25282d"/>
+<circle cx="48" cy="48" r="35" fill="none" stroke="#9aafd1" stroke-opacity=".09" stroke-width="5" filter="url(#h)"/>
+<circle cx="48" cy="48" r="33" fill="#000000"/>
+<circle cx="48" cy="48" r="33" fill="none" stroke="url(#e)" stroke-width="1.7"/>
+</svg>

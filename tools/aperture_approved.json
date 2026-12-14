@@ -1,0 +1,4 @@
+{
+ "what": "DS versions the OWNER approved for production (YUVI-APERTURE-IMPLEMENT-001). tools/check_legacy.py --production refuses any DS_VERSION whose version + files digest is not listed here. Only an owner decision (quoted verbatim, with its source) may add an entry; a self-computed hash is not an approval.",
+ "approved": []
+}
