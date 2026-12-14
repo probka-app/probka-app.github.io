@@ -36,7 +36,10 @@
 
 .yv-icon { width: var(--yv-icon); height: var(--yv-icon); flex: none; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
-:focus-visible { outline: none; box-shadow: var(--yv-focus); border-radius: var(--yv-radius-s); }
+/* the ring belongs to controls only: an element that is focusable only by script (tabindex="-1": a heading after a route change,
+   so that VoiceOver starts at the new context) is not a control and never draws one (PERCEPTION-AUDIT-002, root cause of the
+   blue frames around titles) */
+:focus-visible:not([tabindex="-1"]) { outline: none; box-shadow: var(--yv-focus); border-radius: var(--yv-radius-s); }
 
 .yv-page { max-width: 720px; margin: 0 auto; padding: var(--yv-s4) var(--yv-page-pad) var(--yv-s6); }
 .yv-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--yv-s3); min-height: var(--yv-target); }
@@ -181,7 +184,6 @@ dialog.yv-dialog::backdrop { background: rgba(0, 0, 0, .7); }
   min-height: 56px; margin-bottom: var(--yv-s3); }
 .yv-nav__title { margin: 0; text-align: center; font-size: var(--yv-fs-l); font-weight: 600; letter-spacing: -0.01em; line-height: 1.25;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; outline: none; }
-.yv-nav__title:focus-visible { box-shadow: var(--yv-focus); }
 .yv-nav__btn { display: inline-flex; align-items: center; justify-content: center; width: var(--yv-target); height: var(--yv-target); padding: 0;
   border: 1px solid var(--yv-border); border-radius: 50%; background: var(--yv-surface-1); color: var(--yv-text); cursor: pointer;
   -webkit-tap-highlight-color: transparent; }

@@ -98,5 +98,6 @@ test("the bottom bar on every level is the reference's four items with the refer
   for (const n of S.NAV) assert.ok(h.includes(n.label));
 });
 test("aperture.css: a heading never draws a focus ring; every control keeps a visible keyboard focus", () => {
-  assert.match(APCSS, /h1:focus \{ outline: none; \}/); assert.match(APCSS, /\.ap-item:focus-visible/); assert.match(APCSS, /outline: 2px solid var\(--ap-ink\)/);
+  assert.match(APCSS, /h1, h2, h3, \.ap-title, \.ap-level-title, \.yv-nav__title\):focus \{ outline: none; box-shadow: none; \}/);
+  const C = readFileSync(ROOT + "s/assets/ds/components.css", "utf8"); assert.match(C, /:focus-visible:not\(\[tabindex="-1"\]\) \{/); assert.doesNotMatch(C, /\n:focus-visible \{/); assert.doesNotMatch(C, /nav__title:focus-visible/); assert.match(APCSS, /\.ap-item:focus-visible/); assert.match(APCSS, /outline: 2px solid var\(--ap-ink\)/);
 });

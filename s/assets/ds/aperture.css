@@ -68,8 +68,10 @@
 /* focus: programmatic focus on a heading draws nothing, keyboard focus on anything actionable always does */
 /* PERCEPTION-AUDIT-002: the blue outlines around titles on iPhone were the browser's focus ring on the heading that the app
    focuses after each route change (tabindex="-1", so that VoiceOver starts at the new context). A heading is not a control:
-   it never draws a ring, in any browser heuristic. Keyboard focus on every control still draws one (below). */
-[tabindex="-1"]:focus, .ap-title:focus, .ap-level-title:focus, h1:focus { outline: none; }
+   it never draws a ring, in any browser heuristic. Keyboard focus on every control still draws one (below).
+   AUDIT-002 (F13): .3 removed only the outline while the DS drew the ring as a box-shadow (components.css :focus-visible), and
+   the check measured only the outline; both are fixed: no ring of any kind (outline or shadow) and the check reads both. */
+html :is([tabindex="-1"], h1, h2, h3, .ap-title, .ap-level-title, .yv-nav__title):focus { outline: none; box-shadow: none; }
 .ap-row:focus-visible, .ap-back:focus-visible, .ap-next:focus-visible, .yv-hit:focus-visible, .ap-item:focus-visible, .ap-level-back:focus-visible, .ap-why > summary:focus-visible { outline: 2px solid var(--ap-ink); outline-offset: 2px; border-radius: 6px; }
 
 /* home: the reference picture in the standard profile; the same symbols as semantic HTML when the person's text is larger
