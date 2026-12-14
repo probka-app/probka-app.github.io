@@ -13,7 +13,7 @@
 // Rules (checked by tools/check_legacy.py and the Workspace gate): section colours only inside this file; inline marks never sit
 // on a square tile; a section symbol is never larger than the home-screen ring (42.31 of 60, FRESH-005); status keeps its own colours.
 // Status: CANDIDATE for owner acceptance on a real iPhone. Not an approved token set, not production.
-import { ICONS as STUDIO_ICONS } from "./icons.js?v=68fdaff9a6";
+import { ICONS as STUDIO_ICONS } from "./icons.js?v=591041fd57";
 export { STUDIO_ICONS };
 export const REFERENCE = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 390 780\" width=\"390\" height=\"780\" font-family=\"system-ui, -apple-system, sans-serif\">\n<defs><linearGradient id=\"reference60\" x1=\"0\" y1=\"0\" x2=\".9\" y2=\"1\"><stop stop-color=\"#d9f8ff\"/><stop offset=\".55\" stop-color=\"#1b8fa7\"/><stop offset=\"1\" stop-color=\"#7ce7ff\"/></linearGradient><linearGradient id=\"reference61\" x1=\"0\" y1=\"0\" x2=\".9\" y2=\"1\"><stop stop-color=\"#d9e7ff\"/><stop offset=\".55\" stop-color=\"#4e74c9\"/><stop offset=\"1\" stop-color=\"#8fb3ff\"/></linearGradient><linearGradient id=\"reference62\" x1=\"0\" y1=\"0\" x2=\".9\" y2=\"1\"><stop stop-color=\"#e7dfff\"/><stop offset=\".55\" stop-color=\"#6d52d9\"/><stop offset=\"1\" stop-color=\"#b59cff\"/></linearGradient><linearGradient id=\"reference63\" x1=\"0\" y1=\"0\" x2=\".9\" y2=\"1\"><stop stop-color=\"#fff0d9\"/><stop offset=\".55\" stop-color=\"#a96d1e\"/><stop offset=\"1\" stop-color=\"#ffc56a\"/></linearGradient></defs>\n<rect width=\"390\" height=\"780\" fill=\"#000000\"/>\n<text x=\"195\" y=\"55\" fill=\"#edf0f5\" font-size=\"18\" font-weight=\"400\" text-anchor=\"middle\">Робочий простір</text>\n<g transform=\"translate(92 275)\" stroke=\"url(#reference60)\" stroke-width=\"1.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"#000000\"><path d=\"M18 1 34 10V28L18 37 2 28V10Z\"/><path d=\"M2 10 18 19 34 10M18 19V37\" fill=\"none\" opacity=\".8\"/></g>\n<text x=\"110\" y=\"334\" fill=\"#e9ecf1\" text-anchor=\"middle\" font-size=\"14\">Продукти</text>\n<g transform=\"translate(262 275)\" stroke=\"url(#reference61)\" stroke-width=\"1.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"#000000\"><circle cx=\"18\" cy=\"19\" r=\"17\"/><circle cx=\"18\" cy=\"19\" r=\"7\" stroke-width=\".9\"/></g>\n<text x=\"280\" y=\"334\" fill=\"#e9ecf1\" text-anchor=\"middle\" font-size=\"14\">Технології</text>\n<g transform=\"translate(92 425)\" stroke=\"url(#reference62)\" stroke-width=\"1.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"#000000\"><path d=\"M18 1 36 19 18 37 0 19Z\"/><circle cx=\"18\" cy=\"19\" r=\"5\"/></g>\n<text x=\"110\" y=\"484\" fill=\"#e9ecf1\" text-anchor=\"middle\" font-size=\"14\">Дослідження</text>\n<g transform=\"translate(262 425)\" stroke=\"url(#reference63)\" stroke-width=\"1.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"#000000\"><path d=\"M8 3H28L36 19 28 35H8L0 19Z\"/><path d=\"m14 12-7 7 7 7m8-14 7 7-7 7\" fill=\"none\" stroke-width=\".9\"/></g>\n<text x=\"280\" y=\"484\" fill=\"#e9ecf1\" text-anchor=\"middle\" font-size=\"14\">Розробки</text>\n<g transform=\"translate(48 714)\" stroke=\"#dce4ee\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m-9 0 9-8 9 8M-7-1v11h4V4h6v6h4V-1\"/></g>\n<text x=\"48\" y=\"744\" font-size=\"11\" text-anchor=\"middle\" fill=\"#e9ecf1\">Головна</text>\n<g transform=\"translate(146 714)\" stroke=\"#929baa\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"-2\" cy=\"-1\" r=\"7\"/><path d=\"m3 4 7 7\"/></g>\n<text x=\"146\" y=\"744\" font-size=\"11\" text-anchor=\"middle\" fill=\"#929baa\">Пошук</text>\n<g transform=\"translate(244 714)\" stroke=\"#929baa\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M-10-7h8l3 3h9v14h-20Z\"/></g>\n<text x=\"244\" y=\"744\" font-size=\"11\" text-anchor=\"middle\" fill=\"#929baa\">Файли</text>\n<g transform=\"translate(342 714)\" stroke=\"#929baa\" stroke-width=\"1.1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cy=\"-4\" r=\"4\"/><path d=\"M-9 10q0-9 9-9t9 9\"/></g>\n<text x=\"342\" y=\"744\" font-size=\"11\" text-anchor=\"middle\" fill=\"#929baa\">Акаунт</text>\n</svg>\n";
 const cut = (re) => { const m = REFERENCE.match(re); if (!m) throw new Error("APERTURE reference: part missing"); return m[0]; };
@@ -49,6 +49,15 @@ export const SERVICE = {
   about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   trust: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
   evolution: '<path d="M4 18c3-8 6-8 8-4s5 4 8-4"/><path d="M17 6h3v3"/>',
+  // PERCEPTION-AUDIT-002 candidates: plain UI glyphs in the same 24-grid line style (not brand marks)
+  run: '<path d="M8 5.5v13l11-6.5z"/>',
+  stages: '<circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 12h3M14 12h3"/>',
+  mechanism: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
+  update: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/>',
+  pulse: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  rate: '<path d="M12 4l2.5 5 5.5.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.5-.8z"/>',
+  measure: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
 };
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // one section symbol on its own (inline mark: no tile, black core, transparent outside); px = rendered size of the 36-unit box
@@ -109,4 +118,23 @@ export function apertureProfile(root = globalThis.document?.documentElement) {
   const fs = parseFloat(getComputedStyle(root).fontSize) || base, w = globalThis.innerWidth || 390;
   const p = fs > base + 0.5 || w < 320 ? "access" : "standard";
   root.dataset.apProfile = p; return p;
+}
+
+// ---- PERCEPTION-AUDIT-002 / NAVIGATION-001: one screen = one level, like folders --------------------------------------------
+// Every navigation level has the composition of FRESH-006: the context name at the top, the next directions as compact symbols
+// with short labels in open space (reference columns 110/280 of 390, rows 150 apart, symbol box 36), and the same bottom bar
+// (Головна = one tap to the start). Only "Назад" is added at the top left. No explanations, states or extra actions here:
+// a level offers choices; work screens (lists, documents, tools) are separate and may scroll.
+// item: { href, label, sym: section id | SERVICE key, id?, count? }  (count: a number that changes the choice, e.g. decisions waiting)
+const itemSym = (k) => SECTION.some((x) => x.id === k) ? sectionSvg(k, 36) :
+  `<svg viewBox="0 0 24 24" width="36" height="36" class="yv-sym yv-sym--item" aria-hidden="true" fill="none" stroke="${INK.label}" stroke-width="${Math.round(1.1 * 24 / 36 * 100) / 100}" stroke-linecap="round" stroke-linejoin="round">${SERVICE[k] ?? STUDIO_ICONS[k] ?? ""}</svg>`;
+export function levelHtml({ title, back, items, mark = "" }) {
+  const li = (x) => `<li><a class="ap-item" href="${esc(x.href)}"${x.id ? ` id="${esc(x.id)}"` : ""}>${itemSym(x.sym)}<span class="ap-item-l">${esc(x.label)}${x.count ? ` <span class="ap-count">${esc(x.count)}</span>` : ""}</span></a></li>`;
+  return `<div class="ap-level"><header class="ap-level-top">${back ? `<a class="ap-level-back" href="${esc(back)}" aria-label="Назад"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="${INK.secondary}" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></a>` : "<span></span>"}` +
+    `<h1 class="ap-level-title">${mark}${esc(title)}</h1><span></span></header><ul class="ap-level-items" data-n="${items.length}">${items.map(li).join("")}</ul></div>`;
+}
+// The bottom bar of the reference as HTML, for every level and work screen (visual continuity; Головна = one tap home)
+export function navBarHtml(href, current = "home") {
+  return NAV.map((n) => { const on = n.id === current, ink = on ? NAV_INK.current : NAV_INK.other;
+    return `<a href="${esc(href[n.id] ?? "#")}" class="nav-ref"${on ? ' aria-current="page"' : ""}>${navSvg(n.id, 24, on)}<span style="color:${ink.label}">${esc(n.label)}</span></a>`; }).join("");
 }

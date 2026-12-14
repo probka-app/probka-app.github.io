@@ -1,12 +1,13 @@
 {
   "name": "YuVi Design System",
-  "version": "0.3.0-aperture.3",
+  "version": "0.3.0-aperture.4",
   "channel": "candidate",
   "status": "APERTURE (YUVI-DESIGN-APERTURE-003/004) refined by FRESH-003..006 (YUVI-APERTURE-IMPLEMENT-001): universal symbol catalogue symbols.js built byte-for-byte on the owner's home-screen reference FRESH-006. CANDIDATE for owner acceptance on a real iPhone; not approved tokens, not merged, not in production",
   "previous": {
-    "version": "0.3.0-aperture.2",
-    "status": "candidate IMPLEMENT-001 (PARTIAL, not accepted); commit 32e53d1, Workspace PIN dc872fd; before it 0.3.0-aperture.1 (ACCEPTANCE-001)"
+    "version": "0.3.0-aperture.3",
+    "status": "candidate PERCEPTION-AUDIT-001, returned by the owner with comments 2026-12-14 (PERCEPTION-AUDIT-002); commit 53b984e"
   },
+  "navigation": "PERCEPTION-AUDIT-002 + NAVIGATION-001: levelHtml() = one screen one level in the composition of FRESH-006 (title, symbols with short labels in open space, reference bottom bar, Назад, Головна one tap); headings never draw a focus ring",
   "perception": "PERCEPTION-AUDIT-001: aperture.css = one set of screen rules (context title, proximity groups, reference type scale on the person's text size, state + next action, problem, focus, home accessibility profile)",
   "reference": {
     "what": "APERTURE-FRESH-006-reference.zip, owner upload 2026-12-13 15:30Z (Notion YUVI-APERTURE-REFERENCE-001)",
@@ -67,7 +68,7 @@
     "variants.css": "7cfd4da76e244ee43b91113103935c9a73200f5049e9500e3d1e60dcd3c30121",
     "icons.js": "ac59cf889904ae4a149b4b2ef371afd9049f2fe5de56e2d751235f983734e229",
     "aperture-mark.svg": "228ac4624b4fc13fc83ee78c8ab8aa90b8b4b78a92d6157e414e2101dcfc7f8a",
-    "symbols.js": "4096c64c090ae23bd80706a67cc2b16e43e5544eeba69fd21df5064fd77aea96",
-    "aperture.css": "838c3414a16753c9cacefd84997d3bb261e56f20c2c5539da10732ce06c4a3ce"
+    "symbols.js": "cfebaa6ec1fa8fae15513b63f4b597cff30e12651b566fcd65f516e5ba0341b9",
+    "aperture.css": "f7090fd6a1ddcafdc636945db1668a6b280c37ad735025c21aa58119b529b5b1"
   }
 }

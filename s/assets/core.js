@@ -12,8 +12,8 @@ export const CFG = {
 const SESSION_KEY = "sb-zgkrtlpgozqjrmxbksld-auth-token";               // shared with the current site (same origin)
 
 // ---------- small utils
-import { iconSvg, EMOJI } from "./ds/icons.js?v=68fdaff9a6";
-import { PALETTE, ACTION, TEXT, SURFACES } from "./ds/conformance.js?v=68fdaff9a6";
+import { iconSvg, EMOJI } from "./ds/icons.js?v=591041fd57";
+import { PALETTE, ACTION, TEXT, SURFACES } from "./ds/conformance.js?v=591041fd57";
 // YuVi DS icon as an element (fixed SVG strings from ds/icons.js only; never user text)
 export function icon(name) { const s = document.createElement("span"); s.innerHTML = iconSvg(name); return s.firstChild; }
 // a card icon from content: a known legacy emoji becomes the matching small DS icon, anything else stays short text

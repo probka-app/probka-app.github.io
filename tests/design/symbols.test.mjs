@@ -11,7 +11,7 @@ const V = JSON.parse(readFileSync(ROOT + "s/assets/ds/DS_VERSION.json", "utf8"))
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
 test("REFERENCE is the owner's FRESH-006-reference.svg byte for byte", () => assert.equal(sha(S.REFERENCE), V.reference.svg_sha256));
-test("DS is a CANDIDATE, kept apart from the approved line", () => { assert.equal(V.channel, "candidate"); assert.match(V.version, /^0\.3\.0-aperture\.3$/); });
+test("DS is a CANDIDATE, kept apart from the approved line", () => { assert.equal(V.channel, "candidate"); assert.match(V.version, /^0\.3\.0-aperture\.4$/); });
 test("four section symbols and four nav symbols, all cut from REFERENCE (no second drawing)", () => {
   assert.deepEqual(S.SECTION.map((x) => x.id), ["products", "technologies", "research", "developments"]);
   assert.deepEqual(S.NAV.map((x) => x.id), ["home", "search", "files", "account"]);
@@ -78,4 +78,25 @@ test("home accessibility profile: same symbols as the reference, semantic links,
   const h = S.homeHtml(href); assert.equal((h.match(/<a href=/g) || []).length, 8);
   for (const s of S.SECTION) { assert.ok(h.includes(S.sectionSvg(s.id, 36))); assert.ok(h.includes(`<span>${s.label}</span>`)); }
   const scr = S.homeScreen(href); assert.equal((scr.match(/<h1/g) || []).length, 1); assert.ok(scr.includes(S.homeSvg(href)));
+});
+// ---- PERCEPTION-AUDIT-002 / NAVIGATION-001 ----------------------------------------------------------------------------
+test("a level carries only: Назад, one context name, and the next directions (symbol + short label) — no other text", () => {
+  const h = S.levelHtml({ title: "Продукти", back: "#s", items: [{ href: "#a", label: "Запустити", sym: "run" }, { href: "#b", label: "Відео", sym: "production" }, { href: "#c", label: "Розробки", sym: "developments" }] });
+  const text = h.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  assert.equal(text, "Продукти Запустити Відео Розробки");
+  assert.equal((h.match(/<h1/g) || []).length, 1); assert.match(h, /aria-label="Назад"/);
+  assert.equal((h.match(/class="ap-item"/g) || []).length, 3); assert.equal((h.match(/width="36"/g) || []).length, 3);
+});
+test("level item symbols: section symbols keep their own colours; other glyphs are neutral reference ink at the reference line width", () => {
+  const h = S.levelHtml({ title: "x", items: [{ href: "#a", label: "a", sym: "run" }] });
+  assert.match(h, new RegExp(`stroke="${S.INK.label}" stroke-width="0.73"`)); for (const s of S.SECTION) for (const c of s.palette) assert.ok(!h.includes(c));
+  for (const k of ["run", "stages", "mechanism", "update", "pulse", "lock", "rate", "measure"]) assert.ok(S.SERVICE[k], k);
+});
+test("the bottom bar on every level is the reference's four items with the reference ink", () => {
+  const h = S.navBarHtml({ home: "#s", search: "#f", files: "#g", account: "#h" }, "home");
+  assert.equal((h.match(/<a /g) || []).length, 4); assert.match(h, /aria-current="page"[^>]*>[\s\S]*?Головна/);
+  for (const n of S.NAV) assert.ok(h.includes(n.label));
+});
+test("aperture.css: a heading never draws a focus ring; every control keeps a visible keyboard focus", () => {
+  assert.match(APCSS, /h1:focus \{ outline: none; \}/); assert.match(APCSS, /\.ap-item:focus-visible/); assert.match(APCSS, /outline: 2px solid var\(--ap-ink\)/);
 });

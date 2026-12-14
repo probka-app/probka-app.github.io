@@ -62,8 +62,11 @@
 .ap-problem > .ap-why { color: var(--ap-ink-3); font-size: var(--ap-label); }
 
 /* focus: programmatic focus on a heading draws nothing, keyboard focus on anything actionable always does */
-[tabindex="-1"]:focus:not(:focus-visible), .ap-title:focus:not(:focus-visible) { outline: none; }
-.ap-row:focus-visible, .ap-back:focus-visible, .ap-next:focus-visible, .yv-hit:focus-visible { outline: 2px solid var(--ap-ink); outline-offset: 2px; border-radius: 6px; }
+/* PERCEPTION-AUDIT-002: the blue outlines around titles on iPhone were the browser's focus ring on the heading that the app
+   focuses after each route change (tabindex="-1", so that VoiceOver starts at the new context). A heading is not a control:
+   it never draws a ring, in any browser heuristic. Keyboard focus on every control still draws one (below). */
+[tabindex="-1"]:focus, .ap-title:focus, .ap-level-title:focus, h1:focus { outline: none; }
+.ap-row:focus-visible, .ap-back:focus-visible, .ap-next:focus-visible, .yv-hit:focus-visible, .ap-item:focus-visible, .ap-level-back:focus-visible { outline: 2px solid var(--ap-ink); outline-offset: 2px; border-radius: 6px; }
 
 /* home: the reference picture in the standard profile; the same symbols as semantic HTML when the person's text is larger
    than default or the screen is narrower than the reference allows (data-ap-profile="access", set by symbols.js) */
@@ -83,3 +86,20 @@
 .ap-home-nav a { color: var(--ap-ink-3); font-size: var(--ap-caption); } .ap-home-nav a[aria-current="page"] { color: var(--ap-ink-2); }
 .ap-home-sections a:focus-visible, .ap-home-nav a:focus-visible { outline: 2px solid var(--ap-ink); outline-offset: 2px; border-radius: 6px; }
 @media (prefers-reduced-motion: reduce) { .ap-screen *, .ap-home * { transition: none !important; animation: none !important; } }
+
+/* ---- level screen (PERCEPTION-AUDIT-002, NAVIGATION-001): the composition of FRESH-006 for every navigation level ----------
+   390-unit frame of the reference: title at y 55; symbols in columns centred at 110 and 280 (side margins 25); rows 150 apart;
+   label 14 under a 36 symbol; open space around; the bottom bar is the reference's (rendered by the app as #nav). */
+.ap-level { min-height: calc(100dvh - 96px - env(safe-area-inset-bottom, 0px)); display: grid; grid-template-rows: auto 1fr; padding: env(safe-area-inset-top, 0px) 0 0; }
+.ap-level-top { display: grid; grid-template-columns: 64px 1fr 64px; align-items: center; min-height: calc(110 * var(--ap-u)); }
+.ap-level-back { display: grid; place-items: center; width: 44px; height: 44px; margin-left: 8px; border-radius: 22px; }
+.ap-level-title { margin: 0; text-align: center; font: 400 var(--ap-title)/1.2 var(--yv-font); color: var(--ap-ink); display: flex; align-items: center; justify-content: center; gap: calc(8 * var(--ap-u)); overflow-wrap: anywhere; }
+.ap-level-title .yv-sym { width: calc(20 * var(--ap-u)); height: auto; }
+.ap-level-items { list-style: none; margin: 0; padding: 0 calc(25 / 390 * 100%); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(calc(150 * var(--ap-u)), auto); align-content: center; }
+.ap-level-items[data-n="1"] > li, .ap-level-items > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.ap-item { display: grid; justify-items: center; align-content: center; gap: calc(12 * var(--ap-u)); min-height: 96px; min-width: 112px; margin: 0 auto; padding: 8px; color: var(--ap-ink-2); text-decoration: none; font: 400 var(--ap-label)/1.25 var(--yv-font); text-align: center; overflow-wrap: anywhere; border-radius: 14px; }
+.ap-item > svg { width: calc(36 * var(--ap-u)); height: auto; }
+.ap-count { color: var(--ap-ink-3); }
+.ap-item:active { opacity: .6; }
+[data-ap-profile="access"] .ap-level-items { grid-template-columns: 1fr; }
+@media (prefers-reduced-motion: no-preference) { .ap-level-items { animation: ap-in .18s ease-out both; } @keyframes ap-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } } }
