@@ -1,0 +1,13 @@
+{
+ "what": "YuVi Design System APERTURE, copied byte for byte from Studio PR #41 so yuvi.life does not keep its own copy of the design. Do not edit here: change the DS in PR #41, then copy again.",
+ "source": "probka-app/probka-app.github.io branch claude/project-thread-6tewxe @ cb25a18 (s/assets/ds/)",
+ "version": "0.3.0-aperture.7",
+ "channel": "candidate",
+ "sha256": {
+  "DS_VERSION.json": "04ff46a5302b924e89872f1c12f5d28742f551ce9f0f3150e1e3029a33ec805e",
+  "aperture.css": "851f43bf780ee6aa882fcd9400d9ca674e3307f6fcbeaacae44eb59e51d61d56",
+  "icons.js": "ac59cf889904ae4a149b4b2ef371afd9049f2fe5de56e2d751235f983734e229",
+  "symbols.js": "4d25580574115f7744702c76501fddf8c08f350285bc5921f525d3060f2397e8",
+  "tokens.css": "e42172108069f0c65cfbfbecfc60d26d09c8deed9c1266c5c7a380755ba90ae0"
+ }
+}

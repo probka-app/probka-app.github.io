@@ -1,103 +1,27 @@
 <!doctype html>
-<html lang="uk">
+<html lang="uk" class="ap-root">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>YuVi — знайди, як заробити на тому, що вмієш</title>
-<meta name="description" content="YuVi: ідеї заробітку, послуги людей і чесні угоди в одному застосунку.">
-<link rel="canonical" href="https://yuvi.life/">
-<meta property="og:title" content="YuVi">
-<meta property="og:description" content="Ідеї заробітку, послуги людей і чесні угоди в одному застосунку.">
-<meta property="og:type" content="website">
-<meta property="og:url" content="https://yuvi.life/">
-<meta name="theme-color" content="#0b0b0c">
+<title>YuVi</title>
+<meta name="description" content="YuVi: продукти, технології, дослідження й розробки в одному місці.">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="YuVi">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="ds/tokens.css">
+<link rel="stylesheet" href="ds/aperture.css">
 <link rel="stylesheet" href="portal.css">
+<script type="module" src="portal.js"></script>
 </head>
 <body>
-<header class="top">
-  <div class="wrap">
-    <a class="logo" href="./" aria-label="YuVi, головна">Yu<b>Vi</b></a>
-    <a class="chip" href="https://studio.yuvi.life/s/account/">Увійти</a>
-  </div>
-</header>
-
-<main class="wrap">
-  <section class="hero" aria-labelledby="hero-title">
-    <h1 id="hero-title">Знайди, як заробити на тому, що вмієш</h1>
-    <p class="lead">YuVi допомагає обрати ідею, знайти людей і домовитися чесно: умови записані, гроші тримає банк до виконання.</p>
-    <form class="ask" role="search" action="#directions">
-      <label class="sr" for="q">Що потрібно відкрити або зробити?</label>
-      <input id="q" name="q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Що потрібно відкрити або зробити?">
-    </form>
-  </section>
-
-  <section id="directions" aria-labelledby="dir-title">
-    <h2 id="dir-title" class="sr">Напрями YuVi</h2>
-    <ul class="grid" id="list">
-      <li class="card" data-keys="компас ідея ідеї заробіток заробити питання почати що робити">
-        <span class="ico" aria-hidden="true">🧭</span>
-        <h3>Компас</h3>
-        <p>5 простих питань, і ти отримаєш 3 ідеї заробітку під свої навички й час.</p>
-        <span class="st soon">Готуємо</span>
-      </li>
-      <li class="card" data-keys="вітрина послуги послуга виконавець знайти замовити купити">
-        <span class="ico" aria-hidden="true">🛍️</span>
-        <h3>Вітрина</h3>
-        <p>Послуги людей: хто робить, що ти отримаєш, повна ціна й строк.</p>
-        <span class="st soon">Готуємо</span>
-      </li>
-      <li class="card" data-keys="угода угоди домовленість оплата гроші договір банк monobank приват24">
-        <span class="ico" aria-hidden="true">🤝</span>
-        <h3>Угоди</h3>
-        <p>Картка угоди для обох сторін. Оплату підтверджуєш у застосунку свого банку й повертаєшся сюди.</p>
-        <span class="st soon">Готуємо</span>
-      </li>
-      <li class="card live" data-keys="studio студія відео монтаж контент акаунт кабінет">
-        <a class="hit" href="https://studio.yuvi.life/s/"><span class="sr">Відкрити YuVi Studio</span></a>
-        <span class="ico" aria-hidden="true">🎬</span>
-        <h3>YuVi Studio</h3>
-        <p>Інструменти для відео й твій акаунт YuVi.</p>
-        <span class="st ok">Працює</span>
-      </li>
-      <li class="card" data-keys="розробник розробка бізнес продукт дослідження створити yab">
-        <span class="ico" aria-hidden="true">🛠️</span>
-        <h3>Розробник</h3>
-        <p>Місце, де створюють бізнес, продукт чи дослідження й пропонують їх іншим.</p>
-        <span class="st soon">Готуємо</span>
-      </li>
-      <li class="card" data-keys="group компанія про нас довіра правила умови підтримка">
-        <span class="ico" aria-hidden="true">🏛️</span>
-        <h3>YuVi Group</h3>
-        <p>Про компанію, правила платформи й підтримку.</p>
-        <span class="st soon">Готуємо</span>
-      </li>
-    </ul>
-    <p class="empty" id="empty" hidden>Такого напряму ще немає. Почни з Компаса або відкрий YuVi Studio.</p>
-  </section>
-
-  <section class="howto" aria-labelledby="home-title">
-    <h2 id="home-title">YuVi на головному екрані телефона</h2>
-    <ol>
-      <li>Відкрий yuvi.life у Safari на iPhone або в Chrome на Android.</li>
-      <li>Натисни «Поділитися», а потім «На початковий екран» (в Android: меню ⋮ → «Додати на головний екран»).</li>
-      <li>YuVi відкриватиметься як окремий застосунок, без App Store.</li>
-    </ol>
-  </section>
+<main id="app">
+<noscript><div class="pt-plain"><h1>YuVi</h1><p><a href="https://studio.yuvi.life/s/">YuVi Studio</a></p></div></noscript>
 </main>
-
-<footer class="foot">
-  <div class="wrap">
-    <span>© YuVi</span>
-    <a href="https://studio.yuvi.life/s/">YuVi Studio</a>
-  </div>
-</footer>
-
-<script src="portal.js" defer></script>
+<nav id="nav" class="pt-nav" aria-label="Навігація"></nav>
 </body>
 </html>

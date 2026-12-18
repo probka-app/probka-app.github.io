@@ -13,4 +13,6 @@ so it does not touch `/s/`, `CNAME` or studio.yuvi.life. GitHub Pages serves onl
 `yuvi.life` is served from this folder by Cloudflare Pages (owner's setup, see the PR): connect this repository,
 framework preset "None", build command empty, build output directory `portal`, production branch `main`, then add
 the custom domain `yuvi.life` (and `www.yuvi.life`). `portal/_headers` sets the security headers there.
+The page is built in the approved APERTURE design: `portal/ds/` is a byte-for-byte copy of the design system from
+Studio PR #41 (DS 0.3.0-aperture.7, commit cb25a18; hashes in `portal/ds/PIN.json`). Do not edit it here.
 Checks: `node --test tests/portal/portal.test.mjs`.
