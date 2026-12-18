@@ -65,10 +65,26 @@ test("маніфест коректний, тло чорне, іконки є", 
   const m = JSON.parse(read("manifest.webmanifest"));
   assert.equal(m.display, "standalone");
   assert.equal(m.background_color, "#000000");
-  for (const i of m.icons) assert.ok(existsSync(join(dir, i.src)), i.src);
+  for (const i of m.icons) assert.ok(existsSync(join(dir, i.src.split("?")[0])), i.src);
 });
 
 test("тека portal не містить CNAME і не чіпає studio", () => {
   assert.ok(!readdirSync(dir).includes("CNAME"));
   assert.equal(readFileSync(join(dir, "..", "CNAME"), "utf8").trim(), "studio.yuvi.life");
+});
+
+test("іконки — затверджений знак YuVi APERTURE, старі «Yu» прибрані, кеш оновлюється", () => {
+  const lock = JSON.parse(read("ICONS.json"));
+  const sha = f => createHash("sha256").update(readFileSync(join(dir, f))).digest("hex");
+  for (const [f, h] of Object.entries(lock.sha256)) {
+    assert.equal(sha(f), h, f);
+    assert.notEqual(sha(f), lock.retired[f], `стара іконка ${f}`);
+  }
+  const v = lock.cache_version;
+  assert.match(html, new RegExp(`rel="apple-touch-icon" href="apple-touch-icon\\.png\\?v=${v}"`));
+  assert.match(html, new RegExp(`rel="manifest" href="manifest\\.webmanifest\\?v=${v}"`));
+  for (const i of JSON.parse(read("manifest.webmanifest")).icons) assert.ok(i.src.endsWith(`?v=${v}`), i.src);
+  // iPhone: apple-touch-icon 180×180, квадратний і непрозорий (кольоровий тип 2 = RGB без альфа-каналу)
+  const png = readFileSync(join(dir, "apple-touch-icon.png"));
+  assert.equal(png.readUInt32BE(16), 180); assert.equal(png.readUInt32BE(20), 180); assert.equal(png[25], 2);
 });

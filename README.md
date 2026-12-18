@@ -15,4 +15,5 @@ framework preset "None", build command empty, build output directory `portal`, p
 the custom domain `yuvi.life` (and `www.yuvi.life`). `portal/_headers` sets the security headers there.
 The page is built in the approved APERTURE design: `portal/ds/` is a byte-for-byte copy of the design system from
 Studio PR #41 (DS 0.3.0-aperture.7, commit cb25a18; hashes in `portal/ds/PIN.json`). Do not edit it here.
+App icons in `portal/` are byte copies of the approved APERTURE YuVi mark from PR #41 (hashes and cache version in `portal/ICONS.json`).
 Checks: `node --test tests/portal/portal.test.mjs`.
