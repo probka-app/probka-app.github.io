@@ -1,0 +1,54 @@
+/* yuvi.life — головна платформи YuVi. Самостійна сторінка: не залежить від файлів studio.yuvi.life. */
+:root {
+  --bg: #0b0b0c; --fg: #f4f3ef; --mut: #a7a59e; --line: #2a2a2c; --card: #151517; --field: #1c1c1f;
+  --accent: #f2c94c; --accent-fg: #141413; --ok: #57c27a;
+  --radius: 16px; --pad: 16px; --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root { --bg: #fafaf7; --fg: #151514; --mut: #5d5c57; --line: #e2e0d8; --card: #ffffff; --field: #f1f0ea; --ok: #2f8a4a; color-scheme: light; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 var(--font); -webkit-text-size-adjust: 100%; }
+body { min-height: 100vh; display: flex; flex-direction: column; }
+main { flex: 1; padding-bottom: 48px; }
+a { color: inherit; }
+.wrap { max-width: 960px; margin: 0 auto; padding: 0 var(--pad); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.top { position: sticky; top: 0; z-index: 10; padding-top: env(safe-area-inset-top);
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.top .wrap { display: flex; align-items: center; min-height: 56px; }
+.logo { font-weight: 800; font-size: 20px; text-decoration: none; margin-right: auto; }
+.logo b { color: var(--accent); }
+.chip { text-decoration: none; border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 6px 14px; font-size: 15px; }
+
+.hero { padding: 40px 0 24px; }
+.hero h1 { font-size: clamp(28px, 7vw, 44px); line-height: 1.15; margin: 0 0 12px; letter-spacing: -.5px; }
+.lead { color: var(--mut); font-size: 17px; margin: 0 0 24px; max-width: 40em; }
+.ask input { width: 100%; padding: 14px 18px; border-radius: 999px; border: 1px solid var(--line); background: var(--field); font-size: 17px; }
+.ask input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.grid { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.card { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 6px; }
+.card h3 { margin: 0; font-size: 18px; }
+.card p { margin: 0; color: var(--mut); font-size: 15px; flex: 1; }
+.card .ico { font-size: 26px; line-height: 1; }
+.card.live { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.card.live:hover, .card.live:focus-within { background: color-mix(in srgb, var(--accent) 8%, var(--card)); }
+.hit { position: absolute; inset: 0; border-radius: var(--radius); }
+.hit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st { align-self: flex-start; margin-top: 8px; font-size: 13px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--mut); }
+.st.ok { color: var(--ok); border-color: currentColor; }
+.empty { color: var(--mut); }
+
+.howto { margin-top: 40px; border-top: 1px solid var(--line); padding-top: 24px; }
+.howto h2 { font-size: 20px; margin: 0 0 8px; }
+.howto ol { margin: 0; padding-left: 20px; color: var(--mut); }
+.howto li { margin: 4px 0; }
+
+.foot { border-top: 1px solid var(--line); color: var(--mut); font-size: 14px; padding-bottom: env(safe-area-inset-bottom); }
+.foot .wrap { display: flex; gap: 16px; min-height: 56px; align-items: center; }
+.foot span { margin-right: auto; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
