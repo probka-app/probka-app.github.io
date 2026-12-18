@@ -1,0 +1,19 @@
+/* yuvi.life: only what the APERTURE design system (ds/, copied from Studio PR #41) leaves to the page itself:
+   the page background, the bottom bar of the reference and the few quiet lines. No colours of its own. */
+html, body { margin: 0; background: var(--yv-bg); color: var(--ap-ink); }
+:root { --ap-nav-h: calc(64px + env(safe-area-inset-bottom, 0px)); }
+#app { min-height: calc(100dvh - var(--ap-nav-h)); padding-bottom: var(--ap-nav-h); box-sizing: border-box; }
+.pt-nav { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-width: 440px; margin: 0 auto; padding: 0 0 env(safe-area-inset-bottom, 0px); background: var(--yv-bg); }
+.pt-nav a { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 64px; color: var(--ap-ink-3);
+  text-decoration: none; font: 400 var(--ap-caption)/1.2 var(--yv-font); }
+.pt-nav a[aria-current="page"] { color: var(--ap-ink-2); }
+.pt-nav a:focus-visible { outline: 2px solid var(--yv-text); outline-offset: -4px; border-radius: 12px; }
+body[data-kb="1"] .pt-nav { display: none; }
+.pt-note { margin: calc(10 * var(--ap-u)) 0 0; min-height: 1.35em; color: var(--ap-ink-3); font-size: calc(13 * var(--ap-u)); line-height: 1.35; text-align: center; }
+.pt-empty { margin: 0 auto; max-width: 22em; padding: 0 calc(24 * var(--ap-u)); align-self: center; color: var(--ap-ink-3);
+  font-size: var(--ap-label); line-height: 1.45; text-align: center; }
+.ap-level:has(.pt-empty) { grid-template-rows: auto 1fr; }
+.ap-level .pt-empty + .ap-level-items:empty { display: none; }
+.pt-plain { padding: 48px 24px; text-align: center; font-family: var(--yv-font); }
+.pt-plain a { color: var(--ap-ink-2); }

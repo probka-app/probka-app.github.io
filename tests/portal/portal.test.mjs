@@ -1,0 +1,74 @@
+// Перевірки головної yuvi.life (тека portal/): node --test tests/portal/portal.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { join, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "portal");
+const read = f => readFileSync(join(dir, f), "utf8");
+const html = read("index.html");
+const portal = await import(pathToFileURL(join(dir, "portal.js")).href);
+
+test("усі локальні посилання сторінки ведуть на наявні файли", () => {
+  const refs = [...html.matchAll(/(?:href|src)="([^"#]+)"/g)].map(m => m[1]).filter(u => !/^https?:/.test(u));
+  assert.ok(refs.length >= 6);
+  for (const r of refs) assert.ok(existsSync(join(dir, r.split("?")[0])), `немає файлу ${r}`);
+});
+
+test("дизайн узято з APERTURE без змін: файли ds/ збігаються з PIN.json", () => {
+  const pin = JSON.parse(read("ds/PIN.json"));
+  assert.equal(pin.version, "0.3.0-aperture.7");
+  assert.match(pin.source, /cb25a18/);
+  for (const [f, h] of Object.entries(pin.sha256)) assert.equal(createHash("sha256").update(readFileSync(join(dir, "ds", f))).digest("hex"), h, f);
+  assert.equal(JSON.parse(read("ds/DS_VERSION.json")).version, pin.version);
+});
+
+test("головна: назва, чотири символи 2×2, поле наміру й «Виконати»", () => {
+  const s = portal.screen("");
+  assert.equal(s.current, "home");
+  assert.match(s.html, /<h1 class="ap-wh__title">YuVi<\/h1>/);
+  const labels = [...s.html.matchAll(/class="ap-wh__sec"[^]*?<span>([^<]+)<\/span>/g)].map(m => m[1]);
+  assert.deepEqual(labels, ["Продукти", "Технології", "Дослідження", "Розробки"]);
+  assert.match(s.html, /placeholder="Що потрібно відкрити або виконати\?"/);
+  assert.match(s.html, />Виконати<\/button>/);
+});
+
+test("поле наміру веде лише туди, що справді працює", () => {
+  assert.equal(portal.route("Підготуй моє відео"), portal.STUDIO);
+  assert.equal(portal.route("Хочу створити сервіс для підготовки відео"), "#developments");
+  assert.equal(portal.route("Хочу створити свій бізнес"), "#developments");
+  assert.equal(portal.route("увійти"), "#account");
+  assert.equal(portal.route("погода у Києві"), null);
+  assert.equal(portal.route("   "), null);
+});
+
+test("рівні: «Назад» на головну, живі посилання лише на studio.yuvi.life", () => {
+  for (const id of ["products", "technologies", "research", "developments", "files", "account"]) {
+    const s = portal.screen("#" + id);
+    assert.match(s.html, /class="ap-level-back" href="#"/, id);
+    for (const [, u] of s.html.matchAll(/href="(https?:[^"]+)"/g)) assert.match(u, /^https:\/\/studio\.yuvi\.life\//, u);
+  }
+  assert.match(portal.screen("#products").html, /YuVi Studio/);
+  assert.match(portal.screen("#developments").html, /ще готується/);
+});
+
+test("без вбудованих скриптів і жовтого legacy-акценту; CSP з script-src 'self'", () => {
+  assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/);
+  assert.doesNotMatch(html + read("portal.css") + read("portal.js"), /\son[a-z]+="|#f2c94c/i);
+  assert.match(read("_headers"), /script-src 'self'/);
+  assert.doesNotMatch(read("portal.css"), /#[0-9a-f]{3,6}\b/i, "кольори лише з ds/");
+});
+
+test("маніфест коректний, тло чорне, іконки є", () => {
+  const m = JSON.parse(read("manifest.webmanifest"));
+  assert.equal(m.display, "standalone");
+  assert.equal(m.background_color, "#000000");
+  for (const i of m.icons) assert.ok(existsSync(join(dir, i.src)), i.src);
+});
+
+test("тека portal не містить CNAME і не чіпає studio", () => {
+  assert.ok(!readdirSync(dir).includes("CNAME"));
+  assert.equal(readFileSync(join(dir, "..", "CNAME"), "utf8").trim(), "studio.yuvi.life");
+});
