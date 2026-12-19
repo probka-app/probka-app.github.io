@@ -25,33 +25,55 @@ test("дизайн узято з APERTURE без змін: файли ds/ збі
   assert.equal(JSON.parse(read("ds/DS_VERSION.json")).version, pin.version);
 });
 
-test("головна: назва, чотири символи 2×2, поле наміру й «Виконати»", () => {
+test("головна: назва, чотири напрями 2×2 (рішення 18.12), поле наміру й «Виконати»", () => {
   const s = portal.screen("");
   assert.equal(s.current, "home");
   assert.match(s.html, /<h1 class="ap-wh__title">YuVi<\/h1>/);
   const labels = [...s.html.matchAll(/class="ap-wh__sec"[^]*?<span>([^<]+)<\/span>/g)].map(m => m[1]);
-  assert.deepEqual(labels, ["Продукти", "Технології", "Дослідження", "Розробки"]);
+  assert.deepEqual(labels, ["Робота", "Бізнес", "Продукти", "Розробки"]);
+  const hrefs = [...s.html.matchAll(/class="ap-wh__sec" href="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(hrefs, ["#work", "#business", "#products", "#developments"]);
+  assert.match(s.html, /class="yv-sym yv-sym--products"/);
+  assert.match(s.html, /class="yv-sym yv-sym--developments"/);
   assert.match(s.html, /placeholder="Що потрібно відкрити або виконати\?"/);
   assert.match(s.html, />Виконати<\/button>/);
+});
+
+test("символи Робота й Бізнес: кандидати в геометрії APERTURE, без нових кольорів", () => {
+  const ds = read("ds/symbols.js");
+  for (const id of ["work", "business"]) {
+    const svg = portal.directionSvg(id);
+    assert.match(svg, /viewBox="0 0 36 38"/, id);
+    for (const [, c] of svg.matchAll(/#[0-9a-f]{6}/gi)) assert.ok(ds.includes(c), `колір ${c} не з ds/`);
+  }
+});
+
+test("Технології й Дослідження — всередині Розробок", () => {
+  const d = portal.screen("#developments").html;
+  assert.match(d, /href="#technologies"[^]*?Технології/);
+  assert.match(d, /href="#research"[^]*?Дослідження/);
+  for (const id of ["technologies", "research"]) assert.match(portal.screen("#" + id).html, /class="ap-level-back" href="#developments"/, id);
 });
 
 test("поле наміру веде лише туди, що справді працює", () => {
   assert.equal(portal.route("Підготуй моє відео"), portal.STUDIO);
   assert.equal(portal.route("Хочу створити сервіс для підготовки відео"), "#developments");
-  assert.equal(portal.route("Хочу створити свій бізнес"), "#developments");
+  assert.equal(portal.route("Хочу створити свій бізнес"), "#business");
+  assert.equal(portal.route("Хочу заробити"), "#work");
+  assert.equal(portal.route("Розробити нове"), "#developments");
   assert.equal(portal.route("увійти"), "#account");
   assert.equal(portal.route("погода у Києві"), null);
   assert.equal(portal.route("   "), null);
 });
 
 test("рівні: «Назад» на головну, живі посилання лише на studio.yuvi.life", () => {
-  for (const id of ["products", "technologies", "research", "developments", "files", "account"]) {
+  for (const id of ["work", "business", "products", "technologies", "research", "developments", "files", "account"]) {
     const s = portal.screen("#" + id);
-    assert.match(s.html, /class="ap-level-back" href="#"/, id);
+    assert.match(s.html, /class="ap-level-back" href="#(developments)?"/, id);
     for (const [, u] of s.html.matchAll(/href="(https?:[^"]+)"/g)) assert.match(u, /^https:\/\/studio\.yuvi\.life\//, u);
   }
   assert.match(portal.screen("#products").html, /YuVi Studio/);
-  assert.match(portal.screen("#developments").html, /ще готується/);
+  for (const id of ["work", "business", "technologies", "research"]) assert.match(portal.screen("#" + id).html, /ще готується/, id);
 });
 
 test("без вбудованих скриптів і жовтого legacy-акценту; CSP з script-src 'self'", () => {
