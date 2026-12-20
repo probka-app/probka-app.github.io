@@ -1,0 +1,58 @@
+{
+  "schema": "yuvi.mp/v0.1",
+  "id": "MP-003",
+  "slug": "order-check",
+  "name_uk": "Order Check — звірка замовлень і оплат",
+  "version": "0.3.0",
+  "status": "draft",
+  "entry": "index.html",
+  "inputs": [
+    {
+      "kind": "csv",
+      "count": 2,
+      "max_bytes": 5000000,
+      "max_rows": 50000
+    }
+  ],
+  "outputs": [
+    {
+      "kind": "csv",
+      "filename": "order-check-orders-YYYYMMDD.csv"
+    },
+    {
+      "kind": "csv",
+      "filename": "order-check-payments-YYYYMMDD.csv"
+    }
+  ],
+  "processing": "local",
+  "network": "none",
+  "ai": "none",
+  "storage": "none",
+  "data": "synthetic-only",
+  "pricing": {
+    "hypothesis_uah": null,
+    "confirmed": false
+  },
+  "payment": "none",
+  "tests": {
+    "cmd": "node --test \"mp/order-check/tests/*.test.mjs\"",
+    "commit": null,
+    "result": null
+  },
+  "limits": [
+    "Technical match of two files only; no accounting, tax or legal status; a balanced row sum does not prove money was received.",
+    "Payments register coverage is unknown: a payment missing from the file is not proof it did not happen.",
+    "Empty payment status is treated as unknown unless the user explicitly confirms the source policy.",
+    "Possible repeats are detected by canonical meaning (reference, currency, amount in minor units, direction) when at least one row has no payment ID; repeated payment IDs are never counted. Such amounts are shown as uncertain and the order is REVIEW. Two different real payment IDs are separate payments.",
+    "Arithmetic status (counted rows only) and certainty are separate: WITHIN_FILES, LIMITED (the register has unattributed rows in that currency) or REVIEW (uncertain or similar-ID rows).",
+    "Direction: refund type = refund (amount is a magnitude); payment type with a negative amount, zero amount, or a 'refunded' status on a non-refund row = conflict (REVIEW); empty type: '+' payment, '-' REVIEW unless the user confirms '-' means refund.",
+    "Payment dates are not used for repeat detection: equal untagged installments on different dates also go to REVIEW.",
+    "One payment row references exactly one order ID; payments covering several orders are not split.",
+    "No currency conversion; ISO 4217 codes only (static list); '$' and similar shared symbols are refused.",
+    "Amounts that would need rounding or guessing (e.g. '1,234', '10.005' UAH, '12 34') are refused.",
+    "Bank fees, dates/periods and matching without an order ID are not handled.",
+    "Max 5 MB (5 000 000 characters), 50 000 data rows and 200 columns per file.",
+    "Synthetic data only; real order and payment files are personal data and need separate owner rules.",
+    "Tested in Node and headless Chromium (iPhone 13 emulation) only; real iPhone Safari not tested."
+  ]
+}
