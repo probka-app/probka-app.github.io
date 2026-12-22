@@ -19,6 +19,7 @@ test("адреса магазину: піддомен, тестова адрес
   assert.equal(app.shopKeyFromHost("yuvi.life"), null);
   assert.equal(app.shopKeyFromHost("shop.pages.dev"), null);
   assert.equal(app.shopKeyFromHost("marta.com.ua"), "marta.com.ua");
+  assert.equal(app.shopKeyFromHost("www.olenasad.com"), "olenasad.com"); // власний .com магазину, з www і без
 });
 
 test("маршрути", () => {

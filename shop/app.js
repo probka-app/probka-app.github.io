@@ -34,7 +34,7 @@ export function split(price, supplierPrice, reward) {
 
 // ---------- адреса: який магазин відкрито ----------
 export function shopKeyFromHost(host) {
-  host = String(host || "").toLowerCase();
+  host = String(host || "").toLowerCase().replace(/^www\./, "");
   const m = host.match(/^([a-z0-9-]+)\.yuvi\.life$/);
   if (m) return ["test", "www", "studio"].includes(m[1]) ? null : m[1];
   if (!host || host === "yuvi.life" || host === "localhost" || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.endsWith(".pages.dev")) return null;
