@@ -173,5 +173,29 @@ do $$ begin if jsonb_array_length(shop_buyer_chat('11111111-1111-1111-1111-11111
 select pg_temp.be('owner@test.local');
 do $$ begin if (select count(*) from shop_messages where not read_by_team and not from_team) <> 2 then raise exception 'власник не бачить непрочитаних'; end if; end $$;
 
+
+-- 11. старт без сайту постачальників: власник сам замовляє, продавець для покупців — його ФОП
+select pg_temp.be('owner@test.local');
+update shop_settings set seller_name = 'ФОП Тест Власник';
+insert into shop_suppliers(name, contact, order_url) values ('Оптовик без ФОП', '@opt', 'https://opt.example');
+select pg_temp.must_fail($$insert into shop_suppliers(name, order_url) values ('x', 'http://x')$$, 'сайт постачальника без https');
+reset role;
+select set_config('t.slug', (select s.slug from shop_shops s join shop_offers o on o.shop_id = s.id and o.status = 'live' where s.status = 'active' limit 1), false);
+select set_config('t.parcel', (select id::text from shop_parcels where status = 'new' limit 1), false);
+select pg_temp.be(null);
+select pg_temp.must_fail($$select * from shop_settings$$, 'анонім читає налаштування');
+do $$ declare j jsonb := shop_public(current_setting('t.slug')); begin
+  if j->'offers'->0->>'seller' <> 'ФОП Тест Власник' or j::text like '%ФОП Коваль%' then raise exception 'покупець бачить не того продавця: %', j->'offers'->0; end if;
+end $$;
+select pg_temp.be('manager@test.local');
+update shop_parcels set status = 'ordered', supplier_order = 'A-1', ordered_by = 'manager@test.local' where id = current_setting('t.parcel')::uuid;
+update shop_settings set seller_name = 'Хтось інший';
+select pg_temp.must_fail($$update shop_parcels set status = 'lost' where id = current_setting('t.parcel')::uuid$$, 'невідомий стан посилки');
+reset role;
+do $$ begin
+  if (select status from shop_parcels where id = current_setting('t.parcel')::uuid) <> 'ordered' then raise exception 'менеджер не позначив закупівлю'; end if;
+  if (select seller_name from shop_settings) <> 'ФОП Тест Власник' then raise exception 'менеджер змінив продавця'; end if;
+end $$;
+
 reset role;
 select 'УСІ ПЕРЕВІРКИ ПРОЙШЛИ' as result;

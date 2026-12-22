@@ -11,3 +11,6 @@ export const SITES = {
   influencers: "storlyk.com",
   team: "team.lotsik.com",
 };
+
+// Сайти, які поки вимкнено. 22.12 власник вирішив: на старті сам замовляє в постачальників, тож сайт постачальників пізніше.
+export const SITES_OFF = ["sup"];

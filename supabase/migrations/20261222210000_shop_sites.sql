@@ -212,3 +212,66 @@ begin
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
 end $$;
+
+-- ================= старт без сайту постачальників (рішення власника 22.12) =================
+-- Власник сам замовляє товар у постачальників, продавець для покупців — його ФОП. Постачальник — запис у базі, без входу.
+alter table public.shop_suppliers alter column fop_name drop not null;
+alter table public.shop_suppliers add column if not exists contact text;
+alter table public.shop_suppliers add column if not exists order_url text check (order_url is null or order_url ~ '^https://');
+
+alter table public.shop_parcels add column if not exists supplier_order text;
+alter table public.shop_parcels add column if not exists ordered_at timestamptz;
+alter table public.shop_parcels add column if not exists ordered_by text;
+alter table public.shop_parcels drop constraint if exists shop_parcels_status_check;
+alter table public.shop_parcels add constraint shop_parcels_status_check check (status in ('new','ordered','sent','got','returned'));
+
+-- закупівлею можуть займатися й менеджери: позначити «замовлено» і вписати ТТН
+drop policy if exists team_parcels on public.shop_parcels;
+create policy team_parcels on public.shop_parcels for update to authenticated using (public.shop_is_team()) with check (public.shop_is_team());
+
+-- хто продавець для покупців (одна стрічка налаштувань)
+create table if not exists public.shop_settings (
+  id boolean primary key default true check (id),
+  seller_name text,
+  seller_details text,
+  updated_at timestamptz not null default now()
+);
+insert into public.shop_settings(id) values (true) on conflict do nothing;
+alter table public.shop_settings enable row level security;
+drop policy if exists owner_all on public.shop_settings;
+create policy owner_all on public.shop_settings for all to authenticated using (public.shop_is_owner()) with check (public.shop_is_owner());
+drop policy if exists team_read on public.shop_settings;
+create policy team_read on public.shop_settings for select to authenticated using (public.shop_is_team());
+revoke all on public.shop_settings from anon, authenticated;
+grant select, insert, update, delete on public.shop_settings to authenticated;
+
+create or replace function public.shop_seller_label() returns text language sql stable security definer
+set search_path = public as $$ select nullif(trim(seller_name), '') from public.shop_settings where id $$;
+revoke all on function public.shop_seller_label() from public;
+grant execute on function public.shop_seller_label() to anon, authenticated;
+
+-- покупець бачить продавцем власника, а не постачальника
+create or replace function public.shop_public(p_key text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'slug', s.slug, 'name', s.name, 'about', s.about, 'theme', s.theme, 'avatar', s.avatar_url,
+    'offers', coalesce((
+      select jsonb_agg(jsonb_build_object('id', o.id, 'price', o.price, 'name', p.name, 'description', p.description,
+        'category', p.category, 'photo', p.photo_url, 'in_stock', p.stock > 0, 'stock_left', case when p.stock <= 3 then p.stock end,
+        'seller', public.shop_seller_label(), 'supplier', su.id) order by o.created_at)
+      from public.shop_offers o join public.shop_products p on p.id = o.product_id join public.shop_suppliers su on su.id = p.supplier_id
+      where o.shop_id = s.id and o.status = 'live' and o.price >= 300 and p.active), '[]'::jsonb))
+  from public.shop_shops s
+  where s.status = 'active' and (s.slug = lower(p_key) or s.custom_domain = lower(p_key))
+$$;
+
+create or replace function public.shop_order_status(p_code text, p_token uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('code', o.code, 'total', o.total, 'status', o.status, 'created', o.created_at, 'shop', s.slug,
+    'parcels', (select jsonb_agg(jsonb_build_object('seller', public.shop_seller_label(), 'status', pc.status, 'ttn', pc.ttn,
+        'items', (select jsonb_agg(jsonb_build_object('name', l.name, 'qty', l.qty, 'price', l.price)) from public.shop_order_lines l
+                  where l.order_id = o.id and l.supplier_id = pc.supplier_id)) order by pc.supplier_id)
+      from public.shop_parcels pc join public.shop_suppliers su on su.id = pc.supplier_id where pc.order_id = o.id))
+  from public.shop_orders o join public.shop_shops s on s.id = o.shop_id
+  where o.code = upper(p_code) and o.track_token = p_token
+$$;
