@@ -9,3 +9,16 @@ a.btn.p{color:var(--accink)}
 .crumbs a{color:var(--soft)}
 textarea{width:100%;font:inherit;font-size:16px;padding:11px 13px;border:1px solid var(--line);border-radius:var(--rs);background:var(--sur)}
 details.card summary{cursor:pointer}
+
+/* Рядок чату внизу, як у месенджері */
+html.haschat main { padding-bottom: 96px; }
+.chatbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--card, #fff); border-top: 1px solid var(--line, #e5e5e5); box-shadow: 0 -4px 16px rgba(0,0,0,.05); }
+.chatin { display: flex; gap: 8px; align-items: center; padding: 10px 16px; }
+.chatin input { flex: 1; min-width: 0; height: 40px; padding: 0 14px; border: 1px solid var(--line, #ddd); border-radius: 999px; font: inherit; background: var(--bg, #fff); color: inherit; }
+.chatpanel { max-height: 45vh; overflow: auto; border-bottom: 1px solid var(--line, #eee); }
+.chatmsgs { max-width: 720px; margin: 0 auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+.msg { align-self: flex-start; max-width: 80%; background: var(--soft, #f2f2f0); border-radius: 14px; padding: 8px 12px; }
+.msg.me { align-self: flex-end; background: var(--accent-soft, #e7efe9); }
+.msg span { display: block; white-space: pre-wrap; word-break: break-word; }
+.msg i { display: block; font-style: normal; font-size: 12px; color: var(--muted, #777); margin-top: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

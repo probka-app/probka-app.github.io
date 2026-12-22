@@ -26,8 +26,19 @@ test("маршрути", () => {
   assert.deepEqual(app.parseRoute("#/s/marta"), { page: "shop", slug: "marta", view: "home" });
   assert.deepEqual(app.parseRoute("#/s/marta/p/abc"), { page: "shop", slug: "marta", view: "p:abc" });
   assert.deepEqual(app.parseRoute("#/o/YV-1001/tok"), { page: "order", code: "YV-1001", token: "tok" });
-  assert.deepEqual(app.parseRoute("#/me/goods"), { page: "me", tab: "goods" });
-  assert.deepEqual(app.parseRoute(""), { page: "home" });
+  assert.deepEqual(app.parseRoute("#/sup"), { page: "site", site: "sup", tab: "", id: undefined });
+  assert.deepEqual(app.parseRoute("#/inf/catalog"), { page: "site", site: "inf", tab: "catalog", id: undefined });
+  assert.deepEqual(app.parseRoute("#/team/p/a%40b.ua"), { page: "site", site: "team", tab: "p", id: "a@b.ua" });
+  assert.deepEqual(app.parseRoute(""), { page: "home", rest: [] });
+});
+
+test("три сайти за адресою", () => {
+  const sites = { suppliers: "postach.com", influencers: "creators.com", team: "team.postach.com" };
+  assert.equal(app.siteFromHost("postach.com", sites), "sup");
+  assert.equal(app.siteFromHost("www.creators.com", sites), "inf");
+  assert.equal(app.siteFromHost("team.postach.com", sites), "team");
+  assert.equal(app.siteFromHost("olenasad.com", sites), null);
+  assert.equal(app.siteFromHost("test.yuvi.life", { suppliers: "", influencers: "", team: "" }), null);
 });
 
 test("гроші: постачальник, винагорода, банк, YuVi", () => {

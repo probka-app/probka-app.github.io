@@ -4,3 +4,10 @@ export const CFG = {
   url: "https://zgkrtlpgozqjrmxbksld.supabase.co",
   key: "sb_publishable_LN1adXgbzo154fccPDcMpA_f5L9-rlm",
 };
+
+// Адреси трьох сайтів. Порожньо, поки власник не купить домени: тоді сайти відкриваються як #/sup, #/inf, #/team.
+export const SITES = {
+  suppliers: "",
+  influencers: "",
+  team: "",
+};

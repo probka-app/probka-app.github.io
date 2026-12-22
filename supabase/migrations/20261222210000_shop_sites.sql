@@ -1,0 +1,214 @@
+-- YuVi: три сайти (постачальники, інфлюенсери, керівництво) і чат унизу. Рішення власника 22.12.
+-- Лише додає нове. Не застосовано до робочої бази без окремого слова власника.
+
+-- ---------- заявки на реєстрацію ----------
+create table if not exists public.shop_applications (
+  id uuid primary key default gen_random_uuid(),
+  email text not null check (email = lower(email)),
+  role text not null check (role in ('supplier','influencer')),
+  name text not null,
+  fop_name text,
+  phone text,
+  socials text,
+  wanted_slug text check (wanted_slug is null or wanted_slug ~ '^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$'),
+  about text not null default '',
+  status text not null default 'wait' check (status in ('wait','ok','no')),
+  created_at timestamptz not null default now(),
+  decided_at timestamptz
+);
+create unique index if not exists shop_applications_one_open on public.shop_applications(email) where status = 'wait';
+
+-- ---------- каталог, з якого інфлюенсер сам вибирає товари ----------
+alter table public.shop_products add column if not exists catalog_price integer check (catalog_price is null or catalog_price >= 300);
+alter table public.shop_products add column if not exists catalog_reward integer check (catalog_reward is null or catalog_reward >= 0);
+alter table public.shop_offers drop constraint if exists shop_offers_status_check;
+alter table public.shop_offers add constraint shop_offers_status_check check (status in ('requested','proposed','live','declined','removed'));
+
+-- ---------- рекламні відео ----------
+create table if not exists public.shop_videos (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references public.shop_shops(id),
+  url text not null check (url ~ '^https://'),
+  note text not null default '',
+  status text not null default 'review' check (status in ('review','ok','fix')),
+  comment text not null default '',
+  created_at timestamptz not null default now()
+);
+
+-- ---------- чат: одна розмова на людину (пошта) або на покупця (ключ з браузера) ----------
+create table if not exists public.shop_messages (
+  id bigint generated always as identity primary key,
+  thread text not null,          -- пошта постачальника чи інфлюенсера, або 'buyer:<ключ>'
+  thread_role text not null check (thread_role in ('supplier','influencer','buyer','applicant')),
+  shop_id uuid references public.shop_shops(id),
+  from_team boolean not null default false,
+  author text not null,
+  body text not null check (length(body) between 1 and 2000),
+  read_by_team boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists shop_messages_thread on public.shop_messages(thread, created_at);
+
+-- ---------- команда: власник і менеджери ----------
+create or replace function public.shop_is_team() returns boolean language sql stable security definer
+set search_path = public as $$ select coalesce(public.shop_my_role() in ('owner','manager'), false) $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['shop_applications','shop_videos','shop_messages'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists owner_all on public.%I', t);
+    execute format('create policy owner_all on public.%I for all to authenticated using (public.shop_is_owner()) with check (public.shop_is_owner())', t);
+    execute format('revoke all on public.%I from anon, authenticated', t);
+    execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+  end loop;
+  -- менеджери бачать усе, але змінювати можуть лише чат (відповідати людям); решту погоджує власник
+  foreach t in array array['shop_members','shop_suppliers','shop_products','shop_shops','shop_offers','shop_orders',
+    'shop_order_lines','shop_parcels','shop_queue','shop_log','shop_visits','shop_applications','shop_videos','shop_messages'] loop
+    execute format('drop policy if exists team_read on public.%I', t);
+    execute format('create policy team_read on public.%I for select to authenticated using (public.shop_is_team())', t);
+  end loop;
+end $$;
+drop policy if exists team_chat on public.shop_messages;
+create policy team_chat on public.shop_messages for insert to authenticated with check (public.shop_is_team() and from_team);
+drop policy if exists team_chat_read on public.shop_messages;
+create policy team_chat_read on public.shop_messages for update to authenticated using (public.shop_is_team()) with check (public.shop_is_team());
+
+-- ---------- заявка ----------
+create or replace function public.shop_apply(p_role text, p_name text, p_fop text, p_phone text, p_socials text, p_slug text, p_about text) returns void
+language plpgsql security definer set search_path = public as $$
+declare e text := public.shop_email();
+begin
+  if e = '' then raise exception 'Спершу увійдіть'; end if;
+  if p_role not in ('supplier','influencer') then raise exception 'Невідома роль'; end if;
+  if public.shop_my_role() is not null then raise exception 'У вас уже є доступ'; end if;
+  if exists (select 1 from public.shop_applications where email = e and status = 'wait') then raise exception 'Заявка вже чекає погодження'; end if;
+  if length(trim(coalesce(p_name,''))) < 2 then raise exception 'Вкажіть ім''я або назву'; end if;
+  if p_role = 'supplier' and length(trim(coalesce(p_fop,''))) < 5 then raise exception 'Вкажіть ФОП, як у реєстрі'; end if;
+  if p_role = 'influencer' and length(trim(coalesce(p_socials,''))) < 3 then raise exception 'Вкажіть свої соцмережі'; end if;
+  if p_slug is not null and p_slug <> '' and exists (select 1 from public.shop_shops where slug = lower(p_slug)) then raise exception 'Така адреса магазину вже зайнята'; end if;
+  insert into public.shop_applications(email, role, name, fop_name, phone, socials, wanted_slug, about)
+    values (e, p_role, trim(p_name), nullif(trim(coalesce(p_fop,'')),''), nullif(trim(coalesce(p_phone,'')),''), nullif(trim(coalesce(p_socials,'')),''),
+            nullif(lower(trim(coalesce(p_slug,''))),''), coalesce(p_about,''));
+  perform public.shop_note('заявка', jsonb_build_object('role', p_role, 'email', e));
+end $$;
+
+create or replace function public.shop_my_application() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select to_jsonb(a) - 'email' from public.shop_applications a where a.email = public.shop_email() order by created_at desc limit 1
+$$;
+
+create or replace function public.shop_own_decide(p_app uuid, p_ok boolean) returns void
+language plpgsql security definer set search_path = public as $$
+declare a public.shop_applications; rid uuid;
+begin
+  if not public.shop_is_owner() then raise exception 'Погоджує лише власник'; end if;
+  select * into a from public.shop_applications where id = p_app and status = 'wait' for update;
+  if not found then raise exception 'Заявку не знайдено'; end if;
+  if p_ok then
+    if exists (select 1 from public.shop_members where email = a.email) then raise exception 'Ця пошта вже має доступ'; end if;
+    if a.role = 'supplier' then
+      insert into public.shop_suppliers(name, fop_name, phone) values (a.name, a.fop_name, a.phone) returning id into rid;
+    else
+      insert into public.shop_shops(slug, name, about) values (coalesce(a.wanted_slug, 'shop-' || substr(replace(a.id::text,'-',''),1,8)), a.name, a.about) returning id into rid;
+    end if;
+    insert into public.shop_members(email, role, ref_id) values (a.email, a.role, rid);
+  end if;
+  update public.shop_applications set status = case when p_ok then 'ok' else 'no' end, decided_at = now() where id = a.id;
+  perform public.shop_note(case when p_ok then 'заявку погоджено' else 'заявку відхилено' end, jsonb_build_object('email', a.email, 'role', a.role));
+end $$;
+
+-- ---------- чат для постачальника, інфлюенсера й того, хто подав заявку ----------
+create or replace function public.shop_chat() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'mine', not from_team, 'body', body, 'at', created_at) order by created_at), '[]'::jsonb)
+  from (select * from public.shop_messages where thread = public.shop_email() and public.shop_email() <> '' order by created_at desc limit 200) m
+$$;
+
+create or replace function public.shop_chat_send(p_body text) returns void
+language plpgsql security definer set search_path = public as $$
+declare e text := public.shop_email(); r text := public.shop_my_role();
+begin
+  if e = '' then raise exception 'Спершу увійдіть'; end if;
+  if r in ('owner','manager') then raise exception 'Команда відповідає зі свого сайту'; end if;
+  if length(trim(coalesce(p_body,''))) = 0 then return; end if;
+  if (select count(*) from public.shop_messages where author = e and created_at > now() - interval '1 minute') >= 10 then raise exception 'Забагато повідомлень, зачекайте хвилину'; end if;
+  insert into public.shop_messages(thread, thread_role, shop_id, author, body)
+    values (e, coalesce(r, 'applicant'), case when r = 'influencer' then public.shop_my_ref() end, e, left(trim(p_body), 2000));
+end $$;
+
+-- ---------- чат покупця в магазині (без входу, ключ живе в браузері) ----------
+create or replace function public.shop_buyer_chat(p_key uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('mine', not from_team, 'body', body, 'at', created_at) order by created_at), '[]'::jsonb)
+  from public.shop_messages where thread = 'buyer:' || p_key::text
+$$;
+
+create or replace function public.shop_buyer_chat_send(p_slug text, p_key uuid, p_body text) returns void
+language plpgsql security definer set search_path = public as $$
+declare s uuid; t text := 'buyer:' || p_key::text;
+begin
+  select id into s from public.shop_shops where slug = lower(p_slug) and status = 'active';
+  if s is null then raise exception 'Магазин не знайдено'; end if;
+  if length(trim(coalesce(p_body,''))) = 0 then return; end if;
+  if (select count(*) from public.shop_messages where thread = t and created_at > now() - interval '1 minute') >= 5 then raise exception 'Забагато повідомлень, зачекайте хвилину'; end if;
+  insert into public.shop_messages(thread, thread_role, shop_id, author, body) values (t, 'buyer', s, 'покупець', left(trim(p_body), 2000));
+end $$;
+
+-- ---------- інфлюенсер сам вибирає товари з каталогу, власник погоджує ----------
+create or replace function public.shop_inf_catalog() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.shop_my_ref();
+begin
+  if public.shop_my_role() <> 'influencer' or me is null then raise exception 'Немає доступу'; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'category', p.category, 'description', p.description, 'photo', p.photo_url,
+      'price', p.catalog_price, 'reward', p.catalog_reward,
+      'state', (select o.status from public.shop_offers o where o.shop_id = me and o.product_id = p.id)) order by p.category, p.name)
+    from public.shop_products p where p.active and p.catalog_price is not null and p.stock > 0), '[]'::jsonb);
+end $$;
+
+create or replace function public.shop_inf_pick(p_product uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare me uuid := public.shop_my_ref(); p public.shop_products;
+begin
+  if public.shop_my_role() <> 'influencer' or me is null then raise exception 'Немає доступу'; end if;
+  select * into p from public.shop_products where id = p_product and active and catalog_price is not null;
+  if not found then raise exception 'Товару немає в каталозі'; end if;
+  insert into public.shop_offers(shop_id, product_id, price, reward, status)
+    values (me, p.id, p.catalog_price, coalesce(p.catalog_reward, 0), 'requested')
+    on conflict (shop_id, product_id) do update set status = 'requested', price = excluded.price, reward = excluded.reward
+      where public.shop_offers.status in ('declined','removed');
+  perform public.shop_note('інфлюенсер вибрав товар', jsonb_build_object('product', p.id));
+end $$;
+
+-- ---------- відео ----------
+create or replace function public.shop_inf_videos() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'url', v.url, 'note', v.note, 'status', v.status, 'comment', v.comment, 'at', v.created_at) order by v.created_at desc), '[]'::jsonb)
+  from public.shop_videos v where public.shop_my_role() = 'influencer' and v.shop_id = public.shop_my_ref()
+$$;
+
+create or replace function public.shop_inf_video_add(p_url text, p_note text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if public.shop_my_role() <> 'influencer' then raise exception 'Немає доступу'; end if;
+  if coalesce(p_url,'') !~ '^https://' then raise exception 'Додайте посилання на відео, що починається з https://'; end if;
+  insert into public.shop_videos(shop_id, url, note) values (public.shop_my_ref(), p_url, coalesce(p_note,''));
+  perform public.shop_note('відео на погодження', '{}');
+end $$;
+
+-- ---------- права на функції ----------
+do $$
+declare f text;
+begin
+  foreach f in array array['shop_buyer_chat(uuid)','shop_buyer_chat_send(text,uuid,text)'] loop
+    execute format('revoke all on function public.%s from public', f);
+    execute format('grant execute on function public.%s to anon, authenticated', f);
+  end loop;
+  foreach f in array array['shop_is_team()','shop_apply(text,text,text,text,text,text,text)','shop_my_application()','shop_own_decide(uuid,boolean)',
+    'shop_chat()','shop_chat_send(text)','shop_inf_catalog()','shop_inf_pick(uuid)','shop_inf_videos()','shop_inf_video_add(text,text)'] loop
+    execute format('revoke all on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+end $$;

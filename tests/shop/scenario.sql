@@ -130,5 +130,48 @@ select pg_temp.must_fail($$select shop_inf_dash()$$, 'старий інфлюе�
 select pg_temp.be('glyna@test.local');
 select pg_temp.must_fail($$select shop_own_replace_influencer('00000000-0000-0000-0000-0000000000c1', 'x@test.local', 'Хтось')$$, 'не власник міняє інфлюенсера');
 
+-- 10. три сайти: заявки, погодження власником, чат, каталог для інфлюенсера, відео, менеджер лише читає
+select pg_temp.be('newsup@test.local');
+select pg_temp.must_fail($$select shop_apply('supplier', 'Ліс', '', null, null, null, '')$$, 'заявка постачальника без ФОП');
+select shop_apply('supplier', 'Ліс і дім', 'ФОП Бондар Олег', '+380500000000', null, null, 'Дерев''яні дошки');
+select pg_temp.must_fail($$select shop_apply('supplier', 'Ліс і дім', 'ФОП Бондар Олег', null, null, null, '')$$, 'друга заявка');
+select shop_chat_send('Добрий день, коли розглянете заявку?');
+do $$ begin if shop_my_application()->>'status' <> 'wait' or jsonb_array_length(shop_chat()) <> 1 then raise exception 'заявка або чат не збереглись'; end if; end $$;
+select pg_temp.be('newinf@test.local');
+select pg_temp.must_fail($$select shop_apply('influencer', 'Іра', null, null, '@ira', 'marta', '')$$, 'зайнята адреса магазину');
+select shop_apply('influencer', 'Іра Квіт', null, null, '@ira.kvit', 'irakvit', 'Про дім');
+select pg_temp.be('glyna@test.local');
+select pg_temp.must_fail($$select shop_own_decide((select id from shop_applications limit 1), true)$$, 'не власник погоджує заявку');
+reset role;
+insert into shop_members(email, role) values ('manager@test.local', 'manager') on conflict do nothing;
+select pg_temp.be('manager@test.local');
+do $$ begin if (select count(*) from shop_applications) <> 2 or (select count(*) from shop_messages) <> 1 then raise exception 'менеджер не бачить заявок і чату'; end if; end $$;
+update shop_products set stock = 99; -- правила бази не дають менеджеру змінити жодного рядка
+do $$ begin if exists (select 1 from shop_products where stock = 99) then raise exception 'менеджер змінив товари'; end if; end $$;
+insert into shop_messages(thread, thread_role, from_team, author, body) values ('newsup@test.local', 'applicant', true, 'manager@test.local', 'Розглянемо сьогодні');
+select pg_temp.must_fail($$select shop_own_decide((select id from shop_applications limit 1), true)$$, 'менеджер погоджує заявку');
+select pg_temp.be('owner@test.local');
+select shop_own_decide(id, true) from shop_applications where status = 'wait';
+update shop_products set catalog_price = 990, catalog_reward = 150 where id = '00000000-0000-0000-0000-0000000000b1';
+update shop_products set stock = 5 where id = '00000000-0000-0000-0000-0000000000b1';
+select pg_temp.be('newsup@test.local');
+do $$ begin if shop_me()->>'role' <> 'supplier' or jsonb_array_length(shop_chat()) <> 2 then raise exception 'постачальника не погоджено або не видно відповіді'; end if; end $$;
+select pg_temp.be('newinf@test.local');
+select shop_inf_accept();
+do $$ declare c jsonb := shop_inf_catalog(); begin
+  if jsonb_array_length(c) <> 1 or c::text like '%620%' or c::text like '%supplier%' then raise exception 'каталог інфлюенсера неправильний: %', c; end if;
+end $$;
+select shop_inf_pick('00000000-0000-0000-0000-0000000000b1');
+do $$ begin if shop_inf_catalog()->0->>'state' <> 'requested' then raise exception 'вибір не збережено'; end if; end $$;
+select pg_temp.must_fail($$select shop_inf_video_add('http://x', '')$$, 'відео без https');
+select shop_inf_video_add('https://www.tiktok.com/@ira.kvit/video/1', 'Плед');
+do $$ begin if jsonb_array_length(shop_inf_videos()) <> 1 then raise exception 'відео не збережено'; end if; end $$;
+select pg_temp.be(null);
+select shop_buyer_chat_send('irakvit', '11111111-1111-1111-1111-111111111111', 'Чи є плед іншого кольору?');
+select pg_temp.must_fail($$select shop_chat_send('х')$$, 'покупець пише як постачальник');
+do $$ begin if jsonb_array_length(shop_buyer_chat('11111111-1111-1111-1111-111111111111')) <> 1 or jsonb_array_length(shop_buyer_chat('22222222-2222-2222-2222-222222222222')) <> 0 then raise exception 'чат покупця неправильний'; end if; end $$;
+select pg_temp.be('owner@test.local');
+do $$ begin if (select count(*) from shop_messages where not read_by_team and not from_team) <> 2 then raise exception 'власник не бачить непрочитаних'; end if; end $$;
+
 reset role;
 select 'УСІ ПЕРЕВІРКИ ПРОЙШЛИ' as result;
