@@ -41,11 +41,20 @@ test("три сайти за адресою", () => {
   assert.equal(app.siteFromHost("test.yuvi.life", { suppliers: "", influencers: "", team: "" }), null);
 });
 
-test("гроші: постачальник, винагорода, банк, YuVi", () => {
+test("гроші: постачальник, винагорода, податок, банк, YuVi", () => {
   const s = app.split(990, 620, 200);
   assert.equal(s.fee, 12.87);
-  assert.equal(s.you, 157.13);
+  assert.equal(s.tax, 59.4);
+  assert.equal(s.markup, 60);
+  assert.equal(s.you, 97.73);
   assert.equal(app.MIN, 300);
+});
+
+test("найнижча ціна: від 300 грн і націнка від 35%", () => {
+  assert.equal(app.MARKUP, 0.35);
+  assert.equal(app.minPrice(620), 837);
+  assert.equal(app.minPrice(100), 300);
+  assert.equal(app.minPrice(1000, 0.5), 1500);
 });
 
 test("екранування тексту", () => {

@@ -275,3 +275,50 @@ language sql stable security definer set search_path = public as $$
   from public.shop_orders o join public.shop_shops s on s.id = o.shop_id
   where o.code = upper(p_code) and o.track_token = p_token
 $$;
+
+-- ================= мінімальна націнка (рішення власника 22.12: не менше 35%, бажано від 50%) =================
+alter table public.shop_settings add column if not exists min_markup numeric not null default 0.35 check (min_markup >= 0 and min_markup <= 3);
+
+create or replace function public.shop_min_price(p_supplier_price integer) returns integer language sql stable security definer
+set search_path = public as $$
+  select greatest(300, ceil(p_supplier_price * (1 + coalesce((select min_markup from public.shop_settings where id), 0.35)))::integer)
+$$;
+revoke all on function public.shop_min_price(integer) from public, anon;
+grant execute on function public.shop_min_price(integer) to authenticated;
+
+-- ціна має покривати постачальника й винагороду і мати націнку не меншу за мінімальну
+create or replace function public.shop_offer_guard() returns trigger language plpgsql
+set search_path = public as $$
+declare sp integer; lo integer;
+begin
+  select supplier_price into sp from public.shop_products where id = new.product_id;
+  if new.price < sp + new.reward then
+    raise exception 'Ціна % грн менша за ціну постачальника % грн плюс винагороду % грн', new.price, sp, new.reward;
+  end if;
+  lo := public.shop_min_price(sp);
+  if new.price < lo and (tg_op = 'INSERT' or new.price is distinct from old.price) then
+    raise exception 'Націнка замала: при закупці % грн ціна на сайті має бути від % грн', sp, lo;
+  end if;
+  return new;
+end $$;
+
+-- те саме для ціни в каталозі інфлюенсерів (перевіряється, лише коли міняють ціну каталогу)
+create or replace function public.shop_catalog_guard() returns trigger language plpgsql
+set search_path = public as $$
+declare lo integer;
+begin
+  if new.catalog_price is not null and (tg_op = 'INSERT' or new.catalog_price is distinct from old.catalog_price) then
+    lo := public.shop_min_price(new.supplier_price);
+    if new.catalog_price < lo then
+      raise exception 'Націнка замала: при закупці % грн ціна на сайті має бути від % грн', new.supplier_price, lo;
+    end if;
+    if new.catalog_price < new.supplier_price + coalesce(new.catalog_reward, 0) then
+      raise exception 'Ціна в каталозі менша за закупку плюс винагороду';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists shop_catalog_guard on public.shop_products;
+create trigger shop_catalog_guard before insert or update on public.shop_products
+for each row execute function public.shop_catalog_guard();
+

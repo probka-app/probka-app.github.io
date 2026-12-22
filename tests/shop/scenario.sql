@@ -197,5 +197,18 @@ do $$ begin
   if (select seller_name from shop_settings) <> 'ФОП Тест Власник' then raise exception 'менеджер змінив продавця'; end if;
 end $$;
 
+
+-- 12. мінімальна націнка 35% (і її можна змінити в налаштуваннях)
+select pg_temp.be('owner@test.local');
+select pg_temp.must_fail($$insert into shop_offers(shop_id, product_id, price, reward) values ('00000000-0000-0000-0000-0000000000c1','00000000-0000-0000-0000-0000000000b1', 836, 100)$$, 'націнка менша за 35%');
+select pg_temp.must_fail($$update shop_products set catalog_price = 836 where id = '00000000-0000-0000-0000-0000000000b1'$$, 'каталог з націнкою менше 35%');
+update shop_products set catalog_price = 837 where id = '00000000-0000-0000-0000-0000000000b1';
+update shop_settings set min_markup = 0.5;
+select pg_temp.must_fail($$update shop_products set catalog_price = 900 where id = '00000000-0000-0000-0000-0000000000b1'$$, 'каталог з націнкою менше 50%');
+update shop_products set supplier_price = 700 where id = '00000000-0000-0000-0000-0000000000b1'; -- зміна закупки не ламає збереження, ціну каталогу перевіряють, коли її міняють
+update shop_settings set min_markup = 0.35;
+update shop_products set supplier_price = 620, catalog_price = 990 where id = '00000000-0000-0000-0000-0000000000b1';
+do $$ begin if shop_min_price(620) <> 837 or shop_min_price(100) <> 300 then raise exception 'найнижча ціна рахується неправильно'; end if; end $$;
+
 reset role;
 select 'УСІ ПЕРЕВІРКИ ПРОЙШЛИ' as result;
