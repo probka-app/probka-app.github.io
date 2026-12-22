@@ -1,0 +1,116 @@
+-- Перевірка бази магазинів на чистій копії Postgres (не на робочій базі!).
+-- Запуск: спершу tests/shop/auth_stub.sql, потім міграція supabase/migrations/20261222190000_shop_test.sql, потім цей файл.
+-- Кожна перевірка кидає помилку, якщо щось не так; наприкінці друкується «УСІ ПЕРЕВІРКИ ПРОЙШЛИ».
+\set ON_ERROR_STOP 1
+set client_min_messages = warning;
+
+-- дані від власника (як адміністратор бази)
+insert into shop_members(email, role) values ('owner@test.local', 'owner');
+insert into shop_suppliers(id, name, fop_name) values
+  ('00000000-0000-0000-0000-0000000000a1', 'Тепла хата', 'ФОП Коваль Ірина'),
+  ('00000000-0000-0000-0000-0000000000a2', 'Глина', 'ФОП Мельник Андрій');
+insert into shop_products(id, supplier_id, name, category, supplier_price, stock) values
+  ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000a1', 'Плед у клітинку', 'Текстиль', 620, 5),
+  ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000a2', 'Ваза з глини', 'Декор', 480, 1);
+insert into shop_shops(id, slug, name) values ('00000000-0000-0000-0000-0000000000c1', 'marta', 'Марта Ліс');
+insert into shop_members(email, role, ref_id) values
+  ('marta@test.local', 'influencer', '00000000-0000-0000-0000-0000000000c1'),
+  ('teplahata@test.local', 'supplier', '00000000-0000-0000-0000-0000000000a1'),
+  ('glyna@test.local', 'supplier', '00000000-0000-0000-0000-0000000000a2');
+
+create or replace function pg_temp.be(p_email text) returns void language plpgsql as $$
+begin
+  if p_email is null then perform set_config('role', 'anon', false); perform set_config('request.jwt.claims', '{}', false);
+  else perform set_config('role', 'authenticated', false); perform set_config('request.jwt.claims', json_build_object('email', p_email)::text, false); end if;
+end $$;
+create or replace function pg_temp.must_fail(sql text, what text) returns void language plpgsql as $$
+begin
+  begin execute sql; exception when others then return; end;
+  raise exception 'Мало не пройти: %', what;
+end $$;
+
+-- 1. власник пропонує товари; ціна нижче 300 грн і ціна, що не покриває постачальника з винагородою, не проходять
+select pg_temp.be('owner@test.local');
+select pg_temp.must_fail($$insert into shop_offers(shop_id, product_id, price, reward) values ('00000000-0000-0000-0000-0000000000c1','00000000-0000-0000-0000-0000000000b1', 299, 0)$$, 'ціна 299');
+select pg_temp.must_fail($$insert into shop_offers(shop_id, product_id, price, reward) values ('00000000-0000-0000-0000-0000000000c1','00000000-0000-0000-0000-0000000000b1', 700, 200)$$, 'ціна менша за постачальника + винагороду');
+insert into shop_offers(id, shop_id, product_id, price, reward) values
+  ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000b1', 990, 200),
+  ('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000b2', 760, 120);
+
+-- 2. покупець без входу не бачить таблиць, а неактивного магазину немає
+select pg_temp.be(null);
+select pg_temp.must_fail('select * from shop_products', 'покупець читає таблицю товарів');
+select pg_temp.must_fail('select * from shop_orders', 'покупець читає замовлення');
+do $$ begin if shop_public('marta') is not null then raise exception 'неактивний магазин видно'; end if; end $$;
+
+-- 3. інфлюенсер приймає запрошення, бачить ціну й свою винагороду, але не ціну постачальника
+select pg_temp.be('marta@test.local');
+select shop_inf_accept();
+do $$ declare d jsonb := shop_inf_dash(); begin
+  if jsonb_array_length(d->'offers') <> 2 then raise exception 'інфлюенсер не бачить пропозицій'; end if;
+  if d::text like '%supplier_price%' or d::text like '%620%' then raise exception 'інфлюенсер бачить ціну постачальника'; end if;
+  if (select count(*) from shop_products) <> 0 or (select count(*) from shop_orders) <> 0 then raise exception 'інфлюенсер читає таблиці'; end if;
+end $$;
+select shop_inf_offer('00000000-0000-0000-0000-0000000000d1', true);
+select shop_inf_offer('00000000-0000-0000-0000-0000000000d2', true);
+select pg_temp.must_fail($$select shop_sup_dash()$$, 'інфлюенсер відкриває кабінет постачальника');
+
+-- 4. покупець бачить магазин без ціни постачальника й винагороди, замовляє у двох постачальників
+select pg_temp.be(null);
+do $$ declare p jsonb := shop_public('marta'); begin
+  if jsonb_array_length(p->'offers') <> 2 then raise exception 'у магазині не 2 товари'; end if;
+  if p::text like '%reward%' or p::text like '%supplier_price%' or p::text like '%620%' then raise exception 'покупець бачить зайве'; end if;
+end $$;
+select pg_temp.must_fail($$select shop_place_order('marta', '[{"offer":"00000000-0000-0000-0000-0000000000d2","qty":2}]', 'Оксана Петренко', '+380670000000', 'Київ, відділення 12')$$, 'продаж більше, ніж є');
+select pg_temp.must_fail($$select shop_place_order('marta', '[{"offer":"00000000-0000-0000-0000-0000000000d1","qty":1}]', 'О', '1', 'К')$$, 'порожні дані покупця');
+create temp table t_order as select shop_place_order('marta',
+  '[{"offer":"00000000-0000-0000-0000-0000000000d1","qty":1},{"offer":"00000000-0000-0000-0000-0000000000d2","qty":1}]',
+  'Оксана Петренко', '+380670000000', 'Київ, відділення 12') as r;
+do $$ declare r jsonb := (select r from t_order); begin
+  if (r->>'total')::int <> 1750 or (r->>'parcels')::int <> 2 then raise exception 'неправильне замовлення: %', r; end if;
+  if shop_order_status(r->>'code', gen_random_uuid()) is not null then raise exception 'замовлення видно без ключа'; end if;
+  if jsonb_array_length(shop_order_status(r->>'code', (r->>'token')::uuid)->'parcels') <> 2 then raise exception 'не видно 2 посилки'; end if;
+end $$;
+select shop_hit('marta');
+
+-- 5. постачальник бачить лише свою посилку і свою ціну, вводить ТТН
+select pg_temp.be('teplahata@test.local');
+do $$ declare d jsonb := shop_sup_dash(); begin
+  if jsonb_array_length(d->'parcels') <> 1 then raise exception 'постачальник бачить чужі посилки'; end if;
+  if d::text like '%reward%' or d::text like '%990%' or d::text like '%Ваза%' then raise exception 'постачальник бачить зайве'; end if;
+  if (d->'parcels'->0->>'sum')::int <> 620 then raise exception 'неправильна сума постачальника'; end if;
+end $$;
+select pg_temp.must_fail(format($$select shop_sup_parcel(%L, 'sent', '123')$$, (select shop_sup_dash()->'parcels'->0->>'id')), 'короткий ТТН');
+select set_config('t.parcel', shop_sup_dash()->'parcels'->0->>'id', false);
+select shop_sup_parcel((shop_sup_dash()->'parcels'->0->>'id')::uuid, 'sent', '20450000000001');
+select shop_sup_parcel((shop_sup_dash()->'parcels'->0->>'id')::uuid, 'got');
+select shop_sup_stock('00000000-0000-0000-0000-0000000000b1', 9);
+select pg_temp.must_fail($$select shop_sup_stock('00000000-0000-0000-0000-0000000000b2', 9)$$, 'постачальник змінює чужий залишок');
+select shop_sup_new_product('Подушка льняна', 'Льон', 'Текстиль', 350, 4);
+
+-- 6. інший постачальник не може відправити чужу посилку
+select pg_temp.be('glyna@test.local');
+select pg_temp.must_fail(format($$select shop_sup_parcel(%L, 'sent', '20450000000002')$$, current_setting('t.parcel')), 'чужа посилка');
+do $$ begin if jsonb_array_length(shop_sup_dash()->'parcels') <> 1 then raise exception 'Глина не бачить своєї посилки'; end if; end $$;
+
+-- 7. людина без запрошення нічого не бачить
+select pg_temp.be('stranger@test.local');
+do $$ begin
+  if shop_me()->>'role' is not null then raise exception 'незапрошений має роль'; end if;
+  if (select count(*) from shop_orders) <> 0 or (select count(*) from shop_members) <> 0 then raise exception 'незапрошений читає таблиці'; end if;
+end $$;
+select pg_temp.must_fail($$insert into shop_members(email, role) values ('me@test.local','owner')$$, 'незапрошений робить себе власником');
+select pg_temp.must_fail($$select shop_inf_dash()$$, 'незапрошений відкриває кабінет');
+
+-- 8. власник бачить усе: замовлення, журнал, нову пропозицію товару в черзі
+select pg_temp.be('owner@test.local');
+do $$ begin
+  if (select count(*) from shop_orders) <> 1 or (select count(*) from shop_parcels) <> 2 then raise exception 'власник не бачить замовлення'; end if;
+  if (select count(*) from shop_queue where kind = 'product' and status = 'wait') <> 1 then raise exception 'немає товару в черзі'; end if;
+  if (select count(*) from shop_log) < 5 then raise exception 'журнал порожній'; end if;
+  if (select stock from shop_products where id = '00000000-0000-0000-0000-0000000000b2') <> 0 then raise exception 'залишок не зменшився'; end if;
+end $$;
+select pg_temp.must_fail($$delete from shop_log$$, 'журнал можна стерти');
+
+reset role;
+select 'УСІ ПЕРЕВІРКИ ПРОЙШЛИ' as result;

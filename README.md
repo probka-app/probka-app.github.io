@@ -17,3 +17,26 @@ The page is built in the approved APERTURE design: `portal/ds/` is a byte-for-by
 Studio PR #41 (DS 0.3.0-aperture.7, commit cb25a18; hashes in `portal/ds/PIN.json`). Do not edit it here.
 App icons in `portal/` are byte copies of the approved APERTURE YuVi mark from PR #41 (hashes and cache version in `portal/ICONS.json`).
 Checks: `node --test tests/portal/portal.test.mjs`.
+
+## Магазини інфлюенсерів: test.yuvi.life (перша робоча версія)
+
+`shop/` — магазини інфлюенсерів і кабінети (власник, інфлюенсер, постачальник). Окремий статичний сайт без збірки,
+як `portal/`, не зачіпає `/s/` і studio.yuvi.life. Оплата поки **тестова**: замовлення позначається `test_paid`, гроші не рухаються.
+
+- База: `supabase/migrations/20261222190000_shop_test.sql` — окремі таблиці `shop_*` у тому самому проєкті Supabase, Studio не зачіпає.
+  Власник керує всім через таблиці (RLS), інші ролі й покупці працюють лише через функції з перевіркою ролі:
+  інфлюенсер не бачить ціни постачальника й частки YuVi, постачальник не бачить ціни сайту й винагороди. Ціна на сайті від 300 грн.
+- Вхід: лише за запрошенням (таблиця `shop_members`), кодом або посиланням з листа, без пароля.
+- Адреси: `test.yuvi.life/#/s/<адреса>`; пізніше `<адреса>.yuvi.life` і власний домен магазину (`shop_shops.custom_domain`).
+- Бібліотека supabase-js 2.45.4 лежить у `shop/vendor/` (MIT), щоб сторінка не тягнула скриптів з інших сайтів.
+
+Кроки власника, коли вирішиш вмикати (нічого з цього не зроблено):
+1. Supabase → SQL Editor: виконати міграцію, потім додати себе власником:
+   `insert into public.shop_members(email, role) values ('<твоя пошта>', 'owner');`
+2. Supabase → Authentication → URL Configuration: додати `https://test.yuvi.life/**` до Redirect URLs.
+   Щоб у листі був і код, у шаблоні Magic Link можна додати `{{ .Token }}`; посилання з листа працює й без цього.
+3. Cloudflare Pages: новий проєкт з цього репозиторію, build output directory `shop`, production branch `main`,
+   власний домен `test.yuvi.life`.
+
+Перевірки: `node --test tests/shop/shop.test.mjs`. Базу перевіряти на чистому Postgres, не на робочій:
+`psql -f tests/shop/auth_stub.sql -f supabase/migrations/20261222190000_shop_test.sql -f tests/shop/scenario.sql`.
