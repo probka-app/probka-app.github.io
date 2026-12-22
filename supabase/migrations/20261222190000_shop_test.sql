@@ -5,7 +5,7 @@
 -- лише через функції нижче, щоб кожен бачив тільки свої поля
 -- (інфлюенсер не бачить ціни постачальника й частки YuVi, постачальник не бачить винагороди).
 
-create extension if not exists pgcrypto;
+-- gen_random_uuid() вбудована в Postgres 13+, розширення не потрібне.
 
 -- ---------- таблиці ----------
 create table if not exists public.shop_members (
@@ -168,7 +168,7 @@ begin
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists owner_all on public.%I', t);
     execute format('create policy owner_all on public.%I for all to authenticated using (public.shop_is_owner()) with check (public.shop_is_owner())', t);
-    execute format('revoke all on public.%I from anon', t);
+    execute format('revoke all on public.%I from anon, authenticated', t); -- прибрати типові права Supabase, зокрема TRUNCATE
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);
   end loop;
 end $$;
@@ -362,4 +362,5 @@ begin
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
 end $$;
+revoke all on sequence public.shop_order_no from anon, authenticated;
 grant usage on sequence public.shop_order_no to authenticated;

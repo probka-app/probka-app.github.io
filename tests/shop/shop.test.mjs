@@ -56,6 +56,6 @@ test("база: правила доступу на кожній таблиці �
   assert.equal(tables.length, 11);
   for (const t of tables) assert.ok(sql.includes(`'${t}'`), "немає RLS для " + t);
   assert.match(sql, /check \(price >= 300\)/);
-  assert.match(sql, /revoke all on public\.%I from anon/);
+  assert.match(sql, /revoke all on public\.%I from anon, authenticated/);
   for (const f of ["shop_public", "shop_place_order", "shop_sup_dash", "shop_inf_dash"]) assert.match(sql, new RegExp(`function public\\.${f}\\([^]*?security definer set search_path = public`));
 });
