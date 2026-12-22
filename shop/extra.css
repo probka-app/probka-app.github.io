@@ -1,0 +1,37 @@
+/* доповнення до shop.css: посилання замість кнопок у вкладках і меню */
+.tabs a{flex:1 0 auto;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 12px;font-size:12px;font-weight:500;color:var(--soft);position:relative;min-height:56px;min-width:72px;text-decoration:none}
+.tabs a[aria-current=true]{color:var(--acc);box-shadow:inset 0 -2px 0 var(--acc)}
+@media(min-width:900px){.tabs a{flex-direction:row;gap:8px;font-size:14px;flex:0 0 auto;padding:0 16px}}
+html.full .tabs a{flex-direction:row;gap:8px;font-size:14px;flex:0 0 auto;padding:0 16px}
+.cats a.cl2{padding:9px 12px;border-radius:var(--rs);color:var(--soft);font-weight:500;text-decoration:none}
+a.brand,a.ibtn,a.cartbtn,a.btn,a.card{color:inherit;text-decoration:none}
+a.btn.p{color:var(--accink)}
+.crumbs a{color:var(--soft)}
+textarea{width:100%;font:inherit;font-size:16px;padding:11px 13px;border:1px solid var(--line);border-radius:var(--rs);background:var(--sur)}
+details.card summary{cursor:pointer}
+
+/* Рядок чату внизу, як у месенджері */
+html.haschat main { padding-bottom: 96px; }
+.chatbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--card, #fff); border-top: 1px solid var(--line, #e5e5e5); box-shadow: 0 -4px 16px rgba(0,0,0,.05); }
+.chatin { display: flex; gap: 8px; align-items: center; padding: 10px 16px; }
+.chatin input { flex: 1; min-width: 0; height: 40px; padding: 0 14px; border: 1px solid var(--line, #ddd); border-radius: 999px; font: inherit; background: var(--bg, #fff); color: inherit; }
+.chatpanel { max-height: 45vh; overflow: auto; border-bottom: 1px solid var(--line, #eee); }
+.chatmsgs { max-width: 720px; margin: 0 auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+.msg { align-self: flex-start; max-width: 80%; background: var(--soft, #f2f2f0); border-radius: 14px; padding: 8px 12px; }
+.msg.me { align-self: flex-end; background: var(--accent-soft, #e7efe9); }
+.msg span { display: block; white-space: pre-wrap; word-break: break-word; }
+.msg i { display: block; font-style: normal; font-size: 12px; color: var(--muted, #777); margin-top: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Аналітика: показники вгорі, лінія під ними */
+.stats { display: grid; gap: 12px; }
+.mtabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); border: 1px solid var(--line, #e5e5e5); border-radius: 12px; overflow: hidden; }
+.mtab { all: unset; cursor: pointer; padding: 10px 12px; display: grid; gap: 2px; border-right: 1px solid var(--line, #e5e5e5); }
+.mtab:last-child { border-right: 0; }
+.mtab span { font-size: 13px; color: var(--muted, #777); }
+.mtab b { font-size: 20px; font-weight: 600; }
+.mtab[aria-selected="true"] { box-shadow: inset 0 -3px 0 var(--acc, #2f6f4f); background: var(--soft-bg, rgba(0,0,0,.02)); }
+.mtab:focus-visible { outline: 2px solid var(--acc, #2f6f4f); outline-offset: -2px; }
+.lchart { width: 100%; height: auto; display: block; }
+.tbl .row { padding: 6px 0; border-bottom: 1px solid var(--line, #eee); gap: 8px; }
+.tbl .row:last-child { border-bottom: 0; }
