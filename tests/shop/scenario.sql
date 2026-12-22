@@ -112,5 +112,23 @@ do $$ begin
 end $$;
 select pg_temp.must_fail($$delete from shop_log$$, 'журнал можна стерти');
 
+-- 9. заміна інфлюенсера: магазин і домен лишаються, старий втрачає доступ, новий не бачить чужих продажів
+select pg_temp.be('owner@test.local');
+do $$ begin if (select influencer_email from shop_orders limit 1) <> 'marta@test.local' then raise exception 'замовлення не пам''ятає інфлюенсера'; end if; end $$;
+select pg_temp.must_fail($$select shop_own_replace_influencer('00000000-0000-0000-0000-0000000000c1', 'teplahata@test.local', 'Хтось')$$, 'пошта з іншим доступом');
+select shop_own_replace_influencer('00000000-0000-0000-0000-0000000000c1', 'Olena@Test.local', 'Олена Сад');
+do $$ begin
+  if exists (select 1 from shop_members where email = 'marta@test.local') then raise exception 'старий інфлюенсер має доступ'; end if;
+  if (select status from shop_shops where slug = 'marta') <> 'invited' or (select name from shop_shops where slug = 'marta') <> 'Олена Сад' then raise exception 'магазин не оновився'; end if;
+  if exists (select 1 from shop_offers where status = 'live') then raise exception 'товари не повернулись на погодження'; end if;
+end $$;
+select pg_temp.be('olena@test.local');
+select shop_inf_accept();
+do $$ begin if jsonb_array_length(shop_inf_dash()->'orders') <> 0 then raise exception 'новий інфлюенсер бачить продажі попереднього'; end if; end $$;
+select pg_temp.be('marta@test.local');
+select pg_temp.must_fail($$select shop_inf_dash()$$, 'старий інфлюенсер відкриває кабінет');
+select pg_temp.be('glyna@test.local');
+select pg_temp.must_fail($$select shop_own_replace_influencer('00000000-0000-0000-0000-0000000000c1', 'x@test.local', 'Хтось')$$, 'не власник міняє інфлюенсера');
+
 reset role;
 select 'УСІ ПЕРЕВІРКИ ПРОЙШЛИ' as result;
