@@ -14,7 +14,7 @@ export const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;"
 export const uah = n => Math.round(Number(n) || 0).toLocaleString("uk-UA") + " грн";
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
 const IC = {
-  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', bag: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  chart: '<path d="M4 19V5"/><path d="M4 19h16"/><path d="m7 15 4-4 3 3 5-6"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', bag: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
   box: '<path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/>', truck: '<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/>',
   shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="m9 12 2 2 4-4"/>', undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
   check: '<path d="m5 12 5 5 9-10"/>', back: '<path d="m15 5-7 7 7 7"/>', receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
@@ -63,7 +63,7 @@ export function siteFromHost(host, sites = SITES) {
 }
 
 // ---------- стан ----------
-const S = { sb: null, me: null, shop: null, shopErr: "", data: {}, q: "", cat: "all", sort: "pop", busy: false, chat: { open: false, msgs: [], kind: null }, login: { step: 1, email: "" }, mode: (typeof localStorage !== "undefined" && localStorage.getItem("yv-mode")) || "full" };
+const S = { sb: null, me: null, shop: null, shopErr: "", data: {}, q: "", cat: "all", sort: "pop", busy: false, ui: { metric: {}, days: 28 }, chat: { open: false, msgs: [], kind: null }, login: { step: 1, email: "" }, mode: (typeof localStorage !== "undefined" && localStorage.getItem("yv-mode")) || "full" };
 const HOST_SITE = typeof location !== "undefined" ? siteFromHost(location.hostname) : null;
 const HOST_KEY = typeof location !== "undefined" && !HOST_SITE ? shopKeyFromHost(location.hostname) : null;
 const siteHref = (site, tab, id) => (HOST_SITE ? "#/" : "#/" + site + "/") + (tab || "") + (id ? "/" + encodeURIComponent(id) : "");
@@ -180,6 +180,26 @@ function loginCard(site) {
 
 const tabs = (site, list, cur) => `<nav class="tabs" aria-label="Розділи"><div class="in">${list.map(([k, l, i, bd]) => `<a href="${siteHref(site, k)}" aria-current="${cur === k}">${ic(i)}${l}${bd ? `<span class="badge">${bd}</span>` : ""}</a>`).join("")}</div></nav>`;
 const kpi = (l, v, i) => `<div class="kpi"><span>${l}</span><b>${v}</b>${i ? `<i>${i}</i>` : ""}</div>`;
+// ---------- графік як у YouTube Studio: показники вгорі, лінія під ними ----------
+const dayKey = d => { const x = new Date(d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
+const lastDays = n => Array.from({ length: n }, (_, i) => { const x = new Date(); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - (n - 1 - i)); return dayKey(x); });
+const shortDay = k => new Date(k + "T12:00:00").toLocaleDateString("uk-UA", { day: "numeric", month: "short" });
+export function lineChart(vals, days, fmt = String) {
+  const W = 600, H = 180, pl = 44, pr = 8, pt = 10, pb = 22, max = Math.max(1, ...vals), n = vals.length;
+  const x = i => pl + (n < 2 ? 0 : i * (W - pl - pr) / (n - 1)), y = v => pt + (H - pt - pb) * (1 - v / max);
+  const pts = vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const grid = [0, 0.5, 1].map(f => `<line x1="${pl}" x2="${W - pr}" y1="${y(max * f)}" y2="${y(max * f)}" stroke="var(--line,#e5e5e5)" stroke-width="1"/><text x="${pl - 6}" y="${y(max * f) + 4}" text-anchor="end" font-size="11" fill="var(--muted,#777)">${esc(fmt(Math.round(max * f)))}</text>`).join("");
+  const xl = [0, Math.floor((n - 1) / 2), n - 1].map(i => `<text x="${x(i)}" y="${H - 4}" text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}" font-size="11" fill="var(--muted,#777)">${esc(shortDay(days[i]))}</text>`).join("");
+  return `<svg class="lchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Графік за ${n} днів, найбільше ${esc(fmt(max))}">${grid}<polygon points="${x(0)},${y(0)} ${pts} ${x(n - 1)},${y(0)}" fill="var(--acc,#2f6f4f)" opacity=".08"/><polyline points="${pts}" fill="none" stroke="var(--acc,#2f6f4f)" stroke-width="2" stroke-linejoin="round"/>${xl}</svg>`;
+}
+// series: { days: [...], visits: [...], orders: [...], sales: [...], reward: [...] }
+function statsBlock(id, series, metrics) {
+  const cur = S.ui.metric[id] && metrics.some(m => m[0] === S.ui.metric[id]) ? S.ui.metric[id] : metrics[0][0], m = metrics.find(z => z[0] === cur);
+  const total = k => sum(series[k] || [], v => +v || 0);
+  return `<div class="card stats"><div class="row sb"><b>Аналітика</b><span class="row" role="group" aria-label="Період">${[7, 28, 90].map(n => `<button class="btn s ${S.ui.days === n ? "p" : ""}" data-a="period" data-n="${n}" aria-pressed="${S.ui.days === n}">${n} дн.</button>`).join("")}</span></div>
+    <div class="mtabs" role="tablist">${metrics.map(([k, l, f]) => `<button role="tab" class="mtab" data-a="metric" data-x="${id}:${k}" aria-selected="${k === cur}"><span>${l}</span><b>${(f || String)(total(k))}</b></button>`).join("")}</div>
+    ${lineChart(series[cur] || [], series.days, m[2] || String)}</div>`;
+}
 const fmtD = d => new Date(d).toLocaleString("uk-UA", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 async function sitePage(r) {
@@ -227,10 +247,13 @@ async function infCab(t) {
   if (sh.status === "invited") return siteHead(site, sh.name, SITE_INFO.inf.name) + `<main><div class="narrow"><div class="card stack c" style="margin-top:24px"><span class="pill acc" style="justify-self:center">Запрошення</span><h2>Ваш магазин готовий</h2><p class="muted">Строк співпраці ${esc(sh.term)}, ${sh.videos} відео на тиждень. Винагороду за кожен товар видно до того, як ви його додасте.</p><button class="btn p w cw" data-a="accept">Прийняти запрошення</button></div></div></main>` + chatBar("me");
   const prop = d.offers.filter(o => o.status === "proposed"), live = d.offers.filter(o => o.status === "live");
   const ready = d.orders.filter(o => o.ready), pend = d.orders.filter(o => !o.ready);
-  const NAV = [["home", "Головна", "home"], ["catalog", "Каталог", "search"], ["goods", "Мої товари", "grid", prop.length || ""], ["videos", "Відео", "box"], ["orders", "Продажі", "receipt"]];
+  const NAV = [["home", "Головна", "home"], ["catalog", "Каталог", "search"], ["goods", "Мої товари", "grid", prop.length || ""], ["videos", "Відео", "box"], ["orders", "Гроші", "money"]];
+  const toPay = ready.filter(o => !o.paid);
   let b = "";
-  if (t === "home") b = `<h2>Огляд</h2><div class="kpis">${kpi("Чекає", uah(sum(pend, o => o.reward)), "вручення й 14 днів")}${kpi("Доступно", uah(sum(ready, o => o.reward)), "виплата щопонеділка")}${kpi("Товарів у магазині", live.length)}${kpi("Відвідини", d.visits, "за 28 днів")}</div>
+  if (t === "home") { const st = await rpc("shop_inf_stats", { p_days: S.ui.days }); const ser = { days: st.map(z => z.day), visits: st.map(z => z.visits), orders: st.map(z => z.orders), sales: st.map(z => z.sales), reward: st.map(z => z.reward) };
+    b = `<h2>Огляд</h2>${statsBlock("inf", ser, [["visits", "Відвідування"], ["orders", "Замовлення"], ["sales", "Продажі", uah], ["reward", "Ваш заробіток", uah]])}<div class="kpis">${kpi("Чекає", uah(sum(pend, o => o.reward)), "вручення й 14 днів")}${kpi("До виплати", uah(sum(toPay, o => o.reward)), "виплата щопонеділка")}${kpi("Товарів у магазині", live.length)}${kpi("Відвідини", d.visits, "за 28 днів")}</div>
     <div class="card row sb"><span>Ваш магазин<span class="small" style="display:block">${sh.domain ? esc(sh.domain) : "власна адреса з'явиться, коли YuVi її підключить"}</span></span><a class="btn s" href="#/s/${esc(sh.slug)}">Відкрити</a></div>${prop.length ? `<p class="note">На погодження чекає ${prop.length} ${plural(prop.length, "товар", "товари", "товарів")}. <a href="${siteHref(site, "goods")}">Подивитись</a></p>` : ""}`;
+  }
   else if (t === "catalog") {
     const cat = await rpc("shop_inf_catalog");
     const st = { requested: "чекає погодження YuVi", proposed: "у «Мої товари»", live: "уже в магазині" };
@@ -241,7 +264,9 @@ async function infCab(t) {
     const vs = await rpc("shop_inf_videos"), stv = { review: "на погодженні", ok: "погоджено", fix: "треба поправити" };
     b = `<h2>Рекламні відео</h2><form class="card stack" data-f="video"><div><label for="vd-u">Посилання на відео</label><input id="vd-u" name="url" type="url" required placeholder="https://"></div><div><label for="vd-n">Коментар</label><input id="vd-n" name="note" placeholder="Який товар, де опублікуєте"></div><p class="small">Надсилайте відео до публікації: YuVi погодить або напише, що поправити. Потрібно ${sh.videos} на тиждень.</p><button class="btn p">Надіслати на погодження</button></form>
     ${vs.map(v => `<div class="card stack"><div class="row sb"><a href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">${esc(v.note || "Відео")}</a><span class="pill ${v.status === "ok" ? "ok" : ""}">${stv[v.status]}</span></div>${v.comment ? `<p class="small">YuVi: ${esc(v.comment)}</p>` : ""}<span class="small">${fmtD(v.at)}</span></div>`).join("")}`;
-  } else b = `<h2>Продажі</h2><div class="card stack"><h3>За що нараховано</h3>${d.orders.map(o => `<div class="row sb"><span>${esc(o.code)}<span class="small" style="display:block">${esc(o.items)}</span></span><span><b>${uah(o.reward)}</b> <span class="pill ${o.ready ? "ok" : "acc"}">${o.ready ? "доступно" : "чекає"}</span></span></div>`).join("") || `<p class="muted c" style="margin:0">Продажів поки немає, тому нараховано 0 грн. Після першого продажу тут з'явиться рядок із сумою.</p>`}</div><p class="small c">Виплата йде як оплата реклами від ФОП YuVi.</p>`;
+  } else { const pays = await rpc("shop_inf_payouts");
+    b = `<h2>Гроші</h2><div class="kpis">${kpi("До виплати", uah(sum(toPay, o => o.reward)), "у найближчий понеділок")}${kpi("Чекає", uah(sum(pend, o => o.reward)), "доки посилку вручать і мине 14 днів")}${kpi("Виплачено", uah(sum(pays, p => p.amount)))}</div>
+    <div class="card stack"><h3>За що нараховано</h3>${d.orders.map(o => `<div class="row sb"><span>${esc(o.code)}<span class="small" style="display:block">${esc(o.items)}</span></span><span><b>${uah(o.reward)}</b> <span class="pill ${o.paid ? "" : o.ready ? "ok" : "acc"}">${o.paid ? "виплачено" : o.ready ? "до виплати" : "чекає"}</span></span></div>`).join("") || `<p class="muted c" style="margin:0">Продажів поки немає, тому нараховано 0 грн. Після першого продажу тут з'явиться рядок із сумою.</p>`}</div>${pays.length ? `<div class="card stack"><h3>Виплати</h3>${pays.map(p => `<div class="row sb"><span>${fmtD(p.at)}<span class="small" style="display:block">${p.orders} ${plural(p.orders, "замовлення", "замовлення", "замовлень")}</span></span><b>${uah(p.amount)}</b></div>`).join("")}</div>` : ""}<p class="small c">Виплата йде як оплата реклами.</p>`; }
   return siteHead(site, sh.name, SITE_INFO.inf.name) + tabs(site, NAV, t) + `<main><div class="narrow stack">${b}</div></main>` + chatBar("me");
 }
 
@@ -264,15 +289,24 @@ async function sendChat() {
   inp.value = ""; S.chat.open = true; $("#chatpanel").hidden = false; await loadChat();
 }
 
+// ряди для графіка з таблиць (сайт керівництва бачить таблиці напряму)
+function teamSeries(days, orders, lines, visits, keep = () => true) {
+  const ds = lastDays(days), ix = Object.fromEntries(ds.map((k, i) => [k, i])), z = () => ds.map(() => 0);
+  const ser = { days: ds, visits: z(), orders: z(), sales: z(), reward: z(), you: z() };
+  for (const v of visits) { const k = typeof v.day === "string" ? v.day.slice(0, 10) : dayKey(v.day); if (keep(v.shop_id) && ix[k] != null) ser.visits[ix[k]] += v.n; }
+  for (const o of orders) { if (o.status === "cancelled" || !keep(o.shop_id, o)) continue; const i = ix[dayKey(o.created_at)]; if (i == null) continue;
+    ser.orders[i]++; for (const l of lines) if (l.order_id === o.id) { const t = l.price * l.qty; ser.sales[i] += t; ser.reward[i] += l.reward * l.qty; ser.you[i] += t - l.supplier_price * l.qty - l.reward * l.qty - t * (FEE + TAX); } }
+  ser.you = ser.you.map(Math.round); return ser;
+}
 async function teamCab(t, id) {
   const site = "team", isOwner = S.me.role === "owner";
-  const NAV = [["inbox", "Вхідні", "inbox"], ["buy", "Закупівля", "truck"], ["infl", "Інфлюенсери", "users"], ["sups", "Постачальники", "truck"], ["orders", "Замовлення", "receipt"], ["offers", "Пропозиції", "money"], ["shops", "Магазини", "home"], ["goods", "Товари", "grid"], ["access", "Доступ", "users"], ["log", "Журнал", "clock"]];
+  const NAV = [["inbox", "Вхідні", "inbox"], ["buy", "Закупівля", "truck"], ["stats", "Аналітика", "chart"], ["pay", "Виплати", "money"], ["infl", "Інфлюенсери", "users"], ["sups", "Постачальники", "truck"], ["orders", "Замовлення", "receipt"], ["offers", "Пропозиції", "money"], ["shops", "Магазини", "home"], ["goods", "Товари", "grid"], ["access", "Доступ", "users"], ["log", "Журнал", "clock"]];
   const [queue, shops, sups, prods] = await Promise.all([tbl("shop_queue", q => q.eq("status", "wait").order("created_at")), tbl("shop_shops", q => q.order("created_at")), tbl("shop_suppliers", q => q.order("name")), tbl("shop_products", q => q.order("name"))]);
   S.data.own = { shops, sups, prods };
   const settings = (await tbl("shop_settings"))[0] || {}; S.data.minMarkup = settings.min_markup != null ? +settings.min_markup : MARKUP;
   const [apps, msgs, members] = await Promise.all([tbl("shop_applications", q => q.eq("status", "wait").order("created_at")), tbl("shop_messages", q => q.order("created_at")), tbl("shop_members")]);
   const reqOffers = await tbl("shop_offers", q => q.eq("status", "requested"));
-  const openParcels = await tbl("shop_parcels", q => q.in("status", ["new", "ordered"]));
+  const openParcels = await tbl("shop_parcels", q => q.in("status", ["new", "ordered", "sent"]));
   NAV[1][3] = openParcels.filter(p => p.status === "new").length || "";
   const threads = {}; for (const m of msgs) { const th = threads[m.thread] ||= { thread: m.thread, role: m.thread_role, last: m, unread: 0, n: 0 }; th.last = m; th.n++; if (!m.from_team && !m.read_by_team) th.unread++; }
   const unread = sum(Object.values(threads), x => x.unread);
@@ -289,6 +323,25 @@ async function teamCab(t, id) {
     <h3>Повідомлення</h3>${Object.values(threads).sort((a, b) => (b.unread - a.unread) || (new Date(b.last.created_at) - new Date(a.last.created_at))).map(th => `<a class="card row sb" href="${siteHref(site, "chat", th.thread)}"><span><b>${esc(who(th.thread))}</b> <span class="pill">${roleName[th.role] || th.role}</span><span class="small" style="display:block">${esc(th.last.body.slice(0, 90))}</span></span>${th.unread ? `<span class="badge" style="position:static">${th.unread}</span>` : `<span class="small">${fmtD(th.last.created_at)}</span>`}</a>`).join("") || '<p class="empty">Повідомлень поки немає.</p>'}
     ${queue.length ? `<h3>Нові товари від постачальників</h3>` : ""}${queue.map(q => `<div class="card stack"><b>${esc(q.text)}</b><span class="small">${esc(q.created_by)} · ${fmtD(q.created_at)}</span><div class="row"><button class="btn p" data-a="qok" data-x="${q.id}">Погодити</button><button class="btn" data-a="qno" data-x="${q.id}">Відхилити</button></div></div>`).join("")}`;
   else if (t === "chat") { await S.sb.from("shop_messages").update({ read_by_team: true }).eq("thread", id); b = `<div><a class="btn s" href="${siteHref(site, "inbox")}">${ic("back")}Вхідні</a></div><h2>${esc(who(id))}</h2>${id.startsWith("buyer:") ? "" : `<p><a href="${siteHref(site, "p", id)}">Сторінка людини</a></p>`}<div class="card">${thread(id)}</div>`; }
+  else if (t === "stats") {
+    const [orders, lines, visits] = await Promise.all([tbl("shop_orders"), tbl("shop_order_lines"), tbl("shop_visits")]);
+    const ser = teamSeries(S.ui.days, orders, lines, visits);
+    const rows = shops.map(sh => { const x = teamSeries(S.ui.days, orders, lines, visits, sid => sid === sh.id); return { sh, v: sum(x.visits, Number), o: sum(x.orders, Number), s: sum(x.sales, Number), y: sum(x.you, Number) }; }).sort((a, b) => b.s - a.s || b.v - a.v);
+    b = `<h2>Аналітика</h2>${statsBlock("team", ser, [["visits", "Відвідування"], ["orders", "Замовлення"], ["sales", "Продажі", uah], ["you", "Тобі, орієнтовно", uah]])}
+    <div class="card stack"><h3>Магазини за ${S.ui.days} дн.</h3><div class="tbl"><div class="row sb small"><b style="flex:2">Магазин</b><b style="flex:1">Відвід.</b><b style="flex:1">Замовл.</b><b style="flex:1">Продажі</b></div>${rows.map(r => `<div class="row sb"><span style="flex:2">${esc(r.sh.name)}</span><span style="flex:1">${r.v}</span><span style="flex:1">${r.o}</span><span style="flex:1">${uah(r.s)}</span></div>`).join("") || '<p class="empty">Магазинів поки немає.</p>'}</div></div>
+    <p class="small">«Тобі» рахується після закупки, винагороди, податку ${Math.round(TAX * 100)}% і банку, орієнтовно.</p>`;
+  }
+  else if (t === "pay") {
+    const [orders, lines, parcels, pays, infm] = await Promise.all([tbl("shop_orders", q => q.neq("status", "cancelled")), tbl("shop_order_lines"), tbl("shop_parcels"), tbl("shop_payouts", q => q.order("paid_at", { ascending: false })), tbl("shop_members", q => q.eq("role", "influencer"))]);
+    const ready = o => { const ps = parcels.filter(p => p.order_id === o.id); return ps.length && ps.every(p => p.status === "got" && new Date(p.got_at) <= new Date(Date.now() - 14 * 864e5)); };
+    const rw = o => sum(lines.filter(l => l.order_id === o.id), l => l.reward * l.qty);
+    const people = [...new Set(orders.filter(o => o.influencer_email).map(o => o.shop_id + "|" + o.influencer_email))].map(k => { const [shop, email] = k.split("|"), os = orders.filter(o => o.shop_id === shop && o.influencer_email === email && !o.payout_id);
+      return { shop, email, due: sum(os.filter(ready), rw), wait: sum(os.filter(o => !ready(o)), rw), n: os.filter(ready).length }; }).filter(x => x.due || x.wait);
+    b = `<h2>Виплати інфлюенсерам</h2><p class="small">Винагорода стає до виплати, коли посилку вручено і минуло 14 днів. Виплата щопонеділка, як оплата реклами.</p>
+    <div class="kpis">${kpi("До виплати", uah(sum(people, x => x.due)))}${kpi("Чекає 14 днів", uah(sum(people, x => x.wait)))}${kpi("Виплачено", uah(sum(pays, p => p.amount)))}</div>
+    ${people.map(x => `<div class="card stack"><div class="row sb"><span><b>${esc(SH(x.shop).name || x.email)}</b><span class="small" style="display:block">${esc(x.email)}${infm.some(m => m.email === x.email) ? "" : " · уже не працює з магазином"}</span></span><span><b>${uah(x.due)}</b><span class="small" style="display:block">ще чекає ${uah(x.wait)}</span></span></div>${x.due && isOwner ? `<form class="row" data-f="payout" data-x="${esc(x.shop)}|${esc(x.email)}"><label class="sr" for="po-${esc(x.shop)}">Примітка до виплати</label><input id="po-${esc(x.shop)}" name="note" placeholder="примітка, наприклад номер платежу" style="flex:1"><button class="btn p s">Виплачено ${uah(x.due)}</button></form>` : ""}</div>`).join("") || '<p class="empty">Поки нема що виплачувати.</p>'}
+    ${pays.length ? `<h3>Історія</h3>${pays.map(p => `<div class="card row sb"><span>${esc(SH(p.shop_id).name)}<span class="small" style="display:block">${esc(p.influencer_email)} · ${fmtD(p.paid_at)}${p.note ? " · " + esc(p.note) : ""}</span></span><b>${uah(p.amount)}</b></div>`).join("")}` : ""}`;
+  }
   else if (t === "buy") {
     const [orders, lines] = await Promise.all([tbl("shop_orders", q => q.order("created_at")), tbl("shop_order_lines")]);
     const O = id => orders.find(o => o.id === id) || {};
@@ -299,10 +352,11 @@ async function teamCab(t, id) {
       <div class="small"><b>Де замовити:</b> ${[su.phone, su.contact].filter(Boolean).map(esc).join(" · ") || "контакт не вказано"}${su.order_url ? ` · <a href="${esc(su.order_url)}" target="_blank" rel="noopener noreferrer">сайт постачальника</a>` : ""}</div>
       ${pc.status === "new" ? `<form class="row" data-f="ordered" data-x="${pc.id}"><label class="sr" for="so-${pc.id}">Номер замовлення в постачальника</label><input id="so-${pc.id}" name="ref" placeholder="номер замовлення в постачальника, якщо є" style="flex:1"><button class="btn p s">Замовлено</button></form>`
         : `<div class="small">Замовлено${pc.supplier_order ? ": " + esc(pc.supplier_order) : ""}${pc.ordered_by ? " · " + esc(pc.ordered_by) : ""}</div><form class="row" data-f="sentttn" data-x="${pc.id}"><label class="sr" for="st-${pc.id}">ТТН Нової пошти</label><input id="st-${pc.id}" name="ttn" inputmode="numeric" placeholder="ТТН, 14 цифр" style="flex:1"><button class="btn p s">Відправлено</button></form>`}</div>`; };
-    const nw = openParcels.filter(p => p.status === "new"), od = openParcels.filter(p => p.status === "ordered");
+    const nw = openParcels.filter(p => p.status === "new"), od = openParcels.filter(p => p.status === "ordered"), sn = openParcels.filter(p => p.status === "sent");
     b = `<h2>Закупівля</h2><p class="small">Тут кожна посилка, яку треба замовити в постачальника й відправити покупцю.</p>
     <h3>Треба замовити (${nw.length})</h3>${nw.map(card).join("") || '<p class="empty">Нових замовлень немає.</p>'}
-    <h3>Чекають ТТН (${od.length})</h3>${od.map(card).join("") || '<p class="empty">Усе відправлено.</p>'}`;
+    <h3>Чекають ТТН (${od.length})</h3>${od.map(card).join("") || '<p class="empty">Усе відправлено.</p>'}
+    <h3>В дорозі (${sn.length})</h3>${sn.map(pc => { const o = O(pc.order_id); return `<div class="card row sb"><span><b>${esc(o.code)} · ${esc(SU(pc.supplier_id).name)}</b><span class="small" style="display:block">ТТН ${esc(pc.ttn)} · ${esc(o.buyer_name)}</span></span><span class="row"><button class="btn s" data-a="pret" data-x="${pc.id}">Повернення</button><button class="btn p s" data-a="pgot" data-x="${pc.id}">Отримано</button></span></div>`; }).join("") || '<p class="empty">Посилок у дорозі немає.</p>'}`;
   }
   else if (t === "infl") { const infm = members.filter(m => m.role === "influencer"); b = `<h2>Інфлюенсери</h2>${infm.map(m => { const sh = SH(m.ref_id), th = threads[m.email]; return `<a class="card row sb" href="${siteHref(site, "p", m.email)}"><span><b>${esc(sh.name || m.email)}</b><span class="small" style="display:block">${esc(m.email)} · ${sh.custom_domain ? esc(sh.custom_domain) : "без домену"} · ${{ invited: "запрошено", active: "працює", paused: "на паузі" }[sh.status] || ""}</span></span>${th && th.unread ? `<span class="badge" style="position:static">${th.unread}</span>` : `<span class="btn s">Відкрити</span>`}</a>`; }).join("") || '<p class="empty">Інфлюенсерів поки немає. Вони з\'являться після погодження заявок.</p>'}`; }
   else if (t === "p") {
@@ -310,7 +364,9 @@ async function teamCab(t, id) {
     else if (m.role === "influencer") {
       const sh = SH(m.ref_id), [orders, lines, offs, vids] = await Promise.all([tbl("shop_orders", q => q.eq("shop_id", m.ref_id)), tbl("shop_order_lines"), tbl("shop_offers", q => q.eq("shop_id", m.ref_id)), tbl("shop_videos", q => q.eq("shop_id", m.ref_id).order("created_at", { ascending: false }))]);
       const mine = orders.filter(o => o.influencer_email === m.email), ls = lines.filter(l => mine.some(o => o.id === l.order_id));
+      const visits = await tbl("shop_visits", q => q.eq("shop_id", m.ref_id)), pser = teamSeries(S.ui.days, orders, lines, visits, (sid, o) => sid === m.ref_id && (!o || o.influencer_email === m.email));
       b = `<div><a class="btn s" href="${siteHref(site, "infl")}">${ic("back")}Інфлюенсери</a></div><h2>${esc(sh.name)}</h2><p class="small">${esc(m.email)} · магазин ${esc(sh.slug)}${sh.custom_domain ? " · " + esc(sh.custom_domain) : ""}</p>
+      ${statsBlock("person", pser, [["visits", "Відвідування"], ["orders", "Замовлення"], ["sales", "Продажі", uah], ["reward", "Винагорода", uah]])}
       <div class="kpis">${kpi("Продажі", uah(sum(ls, l => l.price * l.qty)))}${kpi("Замовлень", mine.length)}${kpi("Винагорода", uah(sum(ls, l => l.reward * l.qty)))}${kpi("Відео", vids.length, vids.filter(v => v.status === "review").length + " на погодженні")}</div>
       <h3>Товари в магазині</h3>${offs.filter(o => o.status !== "removed").map(o => `<div class="card row sb"><span>${esc(P(o.product_id).name)}</span><span class="small">${uah(o.price)} · ${{ requested: "вибрав, чекає тебе", proposed: "чекає інфлюенсера", live: "у магазині", declined: "відхилено" }[o.status]}</span></div>`).join("") || '<p class="small">Товарів ще немає.</p>'}
       <h3>Відео</h3>${vids.map(v => `<div class="card stack"><div class="row sb"><a href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">${esc(v.note || "Відео")}</a><span class="pill ${v.status === "ok" ? "ok" : ""}">${{ review: "на погодженні", ok: "погоджено", fix: "на доопрацюванні" }[v.status]}</span></div>${v.status === "review" ? `<form class="row" data-f="vid" data-x="${v.id}"><label class="sr" for="vc-${v.id}">Коментар</label><input id="vc-${v.id}" name="comment" placeholder="Коментар, якщо треба поправити"><button class="btn p s" name="ok" value="1">Погодити</button><button class="btn s" name="ok" value="0">Поправити</button></form>` : v.comment ? `<p class="small">${esc(v.comment)}</p>` : ""}</div>`).join("") || '<p class="small">Відео ще немає.</p>'}
@@ -380,8 +436,11 @@ async function act(a, x, n) {
   if (a === "cq") { const c = cartOf(slug); c[x] = Math.max(0, (c[x] || 0) + n); if (!c[x]) delete c[x]; saveCart(slug, c); return render(); }
   if (a === "relogin") { S.login = { step: 1, email: "" }; return render(); }
   if (a === "logout") { const r0 = route(); await S.sb.auth.signOut(); S.me = null; S.login = { step: 1, email: "" }; S.data = {}; S.chat = { open: false, msgs: [], kind: null }; location.hash = r0.page === "site" ? siteHref(r0.site, "") : "#/"; return render(); }
+  if (a === "period") { S.ui.days = n; return render(); }
+  if (a === "metric") { const [id, k] = x.split(":"); S.ui.metric[id] = k; return render(); }
   if (a === "chattoggle") { S.chat.open = !S.chat.open; $("#chatpanel").hidden = !S.chat.open; b_label(); if (S.chat.open) await loadChat(); return; }
   if (a === "accept") await rpc("shop_inf_accept");
+  else if (a === "pgot" || a === "pret") { await upd("shop_parcels", a === "pgot" ? { status: "got", got_at: new Date().toISOString() } : { status: "returned" }, x); await logAct(a === "pgot" ? "посилку отримано" : "посилку повернено", { parcel: x }); toast(a === "pgot" ? "Позначено: отримано" : "Позначено: повернення"); }
   else if (a === "pick") { await rpc("shop_inf_pick", { p_product: x }); toast("Додано, чекає погодження YuVi"); }
   else if (a === "appok" || a === "appno") { await rpc("shop_own_decide", { p_app: x, p_ok: a === "appok" }); toast(a === "appok" ? "Заявку погоджено, доступ відкрито" : "Заявку відхилено"); }
   else if (a === "reqok" || a === "reqno") { await upd("shop_offers", { status: a === "reqok" ? "live" : "declined" }, x); await logAct(a === "reqok" ? "погоджено вибір інфлюенсера" : "відхилено вибір інфлюенсера", { offer: x }); toast(a === "reqok" ? "Товар у магазині" : "Відхилено"); }
@@ -428,6 +487,7 @@ async function submit(f) {
   else if (t === "offer") { const pe = priceErr(+v.price, (S.data.own?.prods.find(x => x.id === v.prod) || {}).supplier_price || 0); if (pe) throw new Error(pe); await ins("shop_offers", { shop_id: v.shop, product_id: v.prod, price: +v.price, reward: +v.reward }); await logAct("запропоновано товар", { shop: v.shop, product: v.prod, price: +v.price, reward: +v.reward }); toast("Запропоновано інфлюенсеру"); }
   else if (t === "newshop") { const sh = await ins("shop_shops", { name: v.name.trim(), slug: v.slug.trim().toLowerCase(), term: v.term, videos_per_week: +v.videos || 2, custom_domain: v.domain.trim().toLowerCase() || null }); await ins("shop_members", { email: v.email.trim().toLowerCase(), role: "influencer", ref_id: sh.id }); await logAct("створено магазин", { slug: sh.slug }); toast("Магазин створено"); }
   else if (t === "newsup") { const su = await ins("shop_suppliers", { name: v.name.trim(), phone: v.phone || null, contact: v.contact || null, order_url: v.url || null }); await logAct("додано постачальника", { name: su.name }); toast("Постачальника додано"); }
+  else if (t === "payout") { const [shop, email] = id.split("|"); const r = await rpc("shop_own_payout", { p_shop: shop, p_email: email, p_note: v.note || "" }); toast("Виплату записано: " + uah(r.amount)); }
   else if (t === "ordered") { await upd("shop_parcels", { status: "ordered", supplier_order: v.ref || null, ordered_at: new Date().toISOString(), ordered_by: S.me.email }, id); await logAct("замовлено в постачальника", { parcel: id }); toast("Позначено: замовлено"); }
   else if (t === "sentttn") { const ttn = (v.ttn || "").replace(/\D/g, ""); if (ttn.length !== 14) throw new Error("ТТН Нової пошти має 14 цифр"); await upd("shop_parcels", { status: "sent", ttn, sent_at: new Date().toISOString() }, id); await logAct("відправлено покупцю", { parcel: id }); toast("Відправлено, покупець побачить ТТН"); }
   else if (t === "seller") { const mk = v.markup === "" ? 35 : +v.markup; if (!(mk >= 0 && mk <= 300)) throw new Error("Націнка від 0 до 300%"); await upd("shop_settings", { seller_name: v.name.trim() || null, seller_details: v.details.trim() || null, min_markup: mk / 100, updated_at: new Date().toISOString() }, true); toast("Збережено"); }

@@ -22,3 +22,16 @@ html.haschat main { padding-bottom: 96px; }
 .msg span { display: block; white-space: pre-wrap; word-break: break-word; }
 .msg i { display: block; font-style: normal; font-size: 12px; color: var(--muted, #777); margin-top: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Аналітика: показники вгорі, лінія під ними */
+.stats { display: grid; gap: 12px; }
+.mtabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); border: 1px solid var(--line, #e5e5e5); border-radius: 12px; overflow: hidden; }
+.mtab { all: unset; cursor: pointer; padding: 10px 12px; display: grid; gap: 2px; border-right: 1px solid var(--line, #e5e5e5); }
+.mtab:last-child { border-right: 0; }
+.mtab span { font-size: 13px; color: var(--muted, #777); }
+.mtab b { font-size: 20px; font-weight: 600; }
+.mtab[aria-selected="true"] { box-shadow: inset 0 -3px 0 var(--acc, #2f6f4f); background: var(--soft-bg, rgba(0,0,0,.02)); }
+.mtab:focus-visible { outline: 2px solid var(--acc, #2f6f4f); outline-offset: -2px; }
+.lchart { width: 100%; height: auto; display: block; }
+.tbl .row { padding: 6px 0; border-bottom: 1px solid var(--line, #eee); gap: 8px; }
+.tbl .row:last-child { border-bottom: 0; }

@@ -210,5 +210,42 @@ update shop_settings set min_markup = 0.35;
 update shop_products set supplier_price = 620, catalog_price = 990 where id = '00000000-0000-0000-0000-0000000000b1';
 do $$ begin if shop_min_price(620) <> 837 or shop_min_price(100) <> 300 then raise exception 'найнижча ціна рахується неправильно'; end if; end $$;
 
+
+-- 13. аналітика й щотижневі виплати інфлюенсерам
+-- новий інфлюенсер магазину marta (після заміни в розділі 9) погоджує товар, і покупець замовляє
+select pg_temp.be('olena@test.local');
+select shop_inf_accept() where (shop_inf_dash()->'shop'->>'status') = 'invited';
+select shop_inf_offer('00000000-0000-0000-0000-0000000000d1', true);
+select pg_temp.be(null);
+select shop_place_order('marta', '[{"offer":"00000000-0000-0000-0000-0000000000d1","qty":1}]', 'Тарас Бондар', '+380501112233', 'Львів, відділення 3');
+reset role;
+select set_config('t.order', (select o.id::text from shop_orders o join shop_members m on m.email = o.influencer_email and m.ref_id = o.shop_id and m.role = 'influencer' order by o.created_at desc limit 1), false);
+select set_config('t.shop', (select shop_id::text from shop_orders where id = current_setting('t.order')::uuid), false);
+select set_config('t.inf', (select influencer_email from shop_orders where id = current_setting('t.order')::uuid), false);
+update shop_parcels set status = 'got', got_at = now() - interval '15 days' where order_id = current_setting('t.order')::uuid;
+select pg_temp.be(current_setting('t.inf'));
+do $$ declare d jsonb := shop_inf_dash(); st jsonb := shop_inf_stats(28); begin
+  if not exists (select 1 from jsonb_array_elements(d->'orders') x where (x->>'ready')::boolean and not (x->>'paid')::boolean) then raise exception 'немає замовлення до виплати: %', d->'orders'; end if;
+  if jsonb_array_length(st) <> 28 or (select sum((x->>'orders')::int) from jsonb_array_elements(st) x) < 1 then raise exception 'графік інфлюенсера неправильний'; end if;
+  if jsonb_array_length(shop_inf_stats(5000)) <> 365 then raise exception 'період не обмежено'; end if;
+end $$;
+select pg_temp.must_fail($$select shop_own_payout(current_setting('t.shop')::uuid, current_setting('t.inf'), '')$$, 'інфлюенсер сам собі виплачує');
+select pg_temp.be('manager@test.local');
+select pg_temp.must_fail($$select shop_own_payout(current_setting('t.shop')::uuid, current_setting('t.inf'), '')$$, 'менеджер позначає виплату');
+select pg_temp.be('owner@test.local');
+do $$ declare r jsonb := shop_own_payout(current_setting('t.shop')::uuid, current_setting('t.inf'), 'тест'); begin
+  if (r->>'amount')::int <= 0 then raise exception 'виплата без суми'; end if;
+end $$;
+select pg_temp.must_fail($$select shop_own_payout(current_setting('t.shop')::uuid, current_setting('t.inf'), '')$$, 'подвійна виплата');
+select pg_temp.be(current_setting('t.inf'));
+do $$ begin
+  if jsonb_array_length(shop_inf_payouts()) <> 1 then raise exception 'інфлюенсер не бачить виплати'; end if;
+  if not exists (select 1 from jsonb_array_elements(shop_inf_dash()->'orders') x where (x->>'paid')::boolean) then raise exception 'замовлення не позначене виплаченим'; end if;
+end $$;
+select pg_temp.be('newinf@test.local');
+do $$ begin if jsonb_array_length(shop_inf_payouts()) <> 0 then raise exception 'чужі виплати видно'; end if; end $$;
+select pg_temp.be(null);
+select pg_temp.must_fail($$select * from shop_payouts$$, 'анонім читає виплати');
+
 reset role;
 select 'УСІ ПЕРЕВІРКИ ПРОЙШЛИ' as result;

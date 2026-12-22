@@ -322,3 +322,97 @@ drop trigger if exists shop_catalog_guard on public.shop_products;
 create trigger shop_catalog_guard before insert or update on public.shop_products
 for each row execute function public.shop_catalog_guard();
 
+-- ================= аналітика й виплати інфлюенсерам (виплата щотижня, коли посилку вручено 14+ днів тому) =================
+create table if not exists public.shop_payouts (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references public.shop_shops(id),
+  influencer_email text not null,
+  amount integer not null check (amount > 0),
+  orders integer not null,
+  paid_at timestamptz not null default now(),
+  paid_by text,
+  note text
+);
+alter table public.shop_orders add column if not exists payout_id uuid references public.shop_payouts(id);
+alter table public.shop_payouts enable row level security;
+drop policy if exists owner_all on public.shop_payouts;
+create policy owner_all on public.shop_payouts for all to authenticated using (public.shop_is_owner()) with check (public.shop_is_owner());
+drop policy if exists team_read on public.shop_payouts;
+create policy team_read on public.shop_payouts for select to authenticated using (public.shop_is_team());
+revoke all on public.shop_payouts from anon, authenticated;
+grant select, insert, update, delete on public.shop_payouts to authenticated;
+
+-- замовлення готове до виплати: усі посилки вручено щонайменше 14 днів тому
+create or replace function public.shop_order_ready(p_order uuid) returns boolean language sql stable security definer
+set search_path = public as $$
+  select exists (select 1 from public.shop_parcels where order_id = p_order)
+     and not exists (select 1 from public.shop_parcels pc where pc.order_id = p_order and (pc.status <> 'got' or pc.got_at > now() - interval '14 days'))
+$$;
+
+create or replace function public.shop_inf_dash() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.shop_my_ref();
+begin
+  if public.shop_my_role() <> 'influencer' or me is null then raise exception 'Немає доступу'; end if;
+  return (select jsonb_build_object(
+    'shop', jsonb_build_object('slug', s.slug, 'name', s.name, 'status', s.status, 'term', s.term, 'videos', s.videos_per_week, 'domain', s.custom_domain),
+    'offers', coalesce((select jsonb_agg(jsonb_build_object('id', o.id, 'name', p.name, 'price', o.price, 'reward', o.reward, 'status', o.status) order by o.created_at)
+       from public.shop_offers o join public.shop_products p on p.id = o.product_id where o.shop_id = s.id and o.status in ('proposed','live')), '[]'::jsonb),
+    'orders', coalesce((select jsonb_agg(x order by x->>'created' desc) from (
+       select jsonb_build_object('code', o.code, 'created', o.created_at, 'test', o.status = 'test_paid',
+         'reward', (select sum(l.reward * l.qty) from public.shop_order_lines l where l.order_id = o.id),
+         'items', (select string_agg(l.name, ', ') from public.shop_order_lines l where l.order_id = o.id),
+         'ready', public.shop_order_ready(o.id), 'paid', o.payout_id is not null) x
+       from public.shop_orders o where o.shop_id = s.id and o.status <> 'cancelled' and o.influencer_email = public.shop_email()) t), '[]'::jsonb),
+    'visits', coalesce((select sum(n) from public.shop_visits v where v.shop_id = s.id and v.day > current_date - 28), 0))
+  from public.shop_shops s where s.id = me);
+end $$;
+
+
+-- графік для інфлюенсера: відвідування, замовлення, продажі й заробіток по днях
+create or replace function public.shop_inf_stats(p_days integer) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.shop_my_ref(); n integer := least(greatest(coalesce(p_days, 28), 7), 365);
+begin
+  if public.shop_my_role() <> 'influencer' or me is null then raise exception 'Немає доступу'; end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object('day', d.day, 'visits', coalesce(v.n, 0), 'orders', coalesce(o.cnt, 0),
+      'sales', coalesce(o.sales, 0), 'reward', coalesce(o.reward, 0)) order by d.day), '[]'::jsonb)
+    from (select current_date - i as day from generate_series(0, n - 1) as i) d
+    left join public.shop_visits v on v.shop_id = me and v.day = d.day
+    left join lateral (select count(distinct x.id) as cnt, sum(l.price * l.qty) as sales, sum(l.reward * l.qty) as reward
+      from public.shop_orders x join public.shop_order_lines l on l.order_id = x.id
+      where x.shop_id = me and x.status <> 'cancelled' and x.influencer_email = public.shop_email() and x.created_at::date = d.day) o on true);
+end $$;
+
+-- власник позначає виплату: усі готові й ще не виплачені замовлення цього інфлюенсера
+create or replace function public.shop_own_payout(p_shop uuid, p_email text, p_note text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare e text := lower(trim(coalesce(p_email, ''))); amt integer; cnt integer; pid uuid;
+begin
+  if not public.shop_is_owner() then raise exception 'Виплати позначає лише власник'; end if;
+  select coalesce(sum(l.reward * l.qty), 0), count(distinct o.id) into amt, cnt
+    from public.shop_orders o join public.shop_order_lines l on l.order_id = o.id
+    where o.shop_id = p_shop and o.influencer_email = e and o.payout_id is null and o.status <> 'cancelled' and public.shop_order_ready(o.id);
+  if amt <= 0 then raise exception 'Немає що виплачувати'; end if;
+  insert into public.shop_payouts(shop_id, influencer_email, amount, orders, paid_by, note) values (p_shop, e, amt, cnt, public.shop_email(), nullif(trim(coalesce(p_note, '')), '')) returning id into pid;
+  update public.shop_orders o set payout_id = pid
+    where o.shop_id = p_shop and o.influencer_email = e and o.payout_id is null and o.status <> 'cancelled' and public.shop_order_ready(o.id);
+  perform public.shop_note('виплата інфлюенсеру', jsonb_build_object('shop', p_shop, 'email', e, 'amount', amt));
+  return jsonb_build_object('amount', amt, 'orders', cnt);
+end $$;
+
+-- виплати, які бачить сам інфлюенсер
+create or replace function public.shop_inf_payouts() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('amount', p.amount, 'orders', p.orders, 'at', p.paid_at) order by p.paid_at desc), '[]'::jsonb)
+  from public.shop_payouts p where public.shop_my_role() = 'influencer' and p.shop_id = public.shop_my_ref() and p.influencer_email = public.shop_email()
+$$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array['shop_order_ready(uuid)','shop_inf_stats(integer)','shop_own_payout(uuid,text,text)','shop_inf_payouts()','shop_inf_dash()'] loop
+    execute format('revoke all on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+end $$;
