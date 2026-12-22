@@ -31,7 +31,11 @@ Checks: `node --test tests/portal/portal.test.mjs`.
 - Вхід кодом або посиланням з листа, без пароля. На сайтах постачальників і інфлюенсерів новий акаунт подає заявку,
   власник погоджує її на сайті керівництва. На сайт керівництва пускає лише власник (розділ «Доступ»): власник або менеджер.
 - Чат: рядок унизу в кабінетах і в магазинах; усі повідомлення приходять у «Вхідні» сайту керівництва.
-- Адреси трьох сайтів вписуються в `shop/config.js` (`SITES`), коли куплено домени; до того сайти відкриваються як `#/sup`, `#/inf`, `#/team`.
+- Адреси трьох сайтів у `shop/config.js` (`SITES`): lotsik.com (постачальники), storlyk.com (інфлюенсери), team.lotsik.com (керівництво).
+  Поки домени не підключено, сайти відкриваються як `#/sup`, `#/inf`, `#/team`.
+  Підключення, коли домени куплено: Cloudflare → Workers → проєкт магазинів → Settings → Domains → Add custom domain:
+  `lotsik.com`, `www.lotsik.com`, `storlyk.com`, `www.storlyk.com`, `team.lotsik.com`;
+  Supabase → Authentication → URL Configuration → Redirect URLs: `https://lotsik.com/**`, `https://storlyk.com/**`, `https://team.lotsik.com/**`.
 - Адреси: `test.yuvi.life/#/s/<адреса>`; пізніше `<адреса>.yuvi.life` і власний домен магазину (`shop_shops.custom_domain`).
 - Бібліотека supabase-js 2.45.4 лежить у `shop/vendor/` (MIT), щоб сторінка не тягнула скриптів з інших сайтів.
 

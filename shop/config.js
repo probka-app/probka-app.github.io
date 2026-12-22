@@ -5,9 +5,9 @@ export const CFG = {
   key: "sb_publishable_LN1adXgbzo154fccPDcMpA_f5L9-rlm",
 };
 
-// Адреси трьох сайтів. Порожньо, поки власник не купить домени: тоді сайти відкриваються як #/sup, #/inf, #/team.
+// Адреси трьох сайтів (власник вибрав 22.12). Доки домени не підключено до Cloudflare, сайти відкриваються як #/sup, #/inf, #/team.
 export const SITES = {
-  suppliers: "",
-  influencers: "",
-  team: "",
+  suppliers: "lotsik.com",
+  influencers: "storlyk.com",
+  team: "team.lotsik.com",
 };
