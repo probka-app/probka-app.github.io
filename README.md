@@ -52,8 +52,10 @@ Checks: `node --test tests/portal/portal.test.mjs`.
    `insert into public.shop_members(email, role) values ('<твоя пошта>', 'owner');`
 2. Supabase → Authentication → URL Configuration: додати `https://test.yuvi.life/**` до Redirect URLs.
    Щоб у листі був і код, у шаблоні Magic Link можна додати `{{ .Token }}`; посилання з листа працює й без цього.
-3. Cloudflare Pages: новий проєкт з цього репозиторію, build output directory `shop`, production branch `main`,
-   власний домен `test.yuvi.life`.
+3. Cloudflare → Workers & Pages → Create application → імпорт цього репозиторію, назва проєкту `storlyk`,
+   Build command порожня, Deploy command `npx wrangler deploy --assets=./shop --name=storlyk --compatibility-date=2026-12-01`,
+   потім Settings → Build → Branch control → Production branch `shop-test-v1` (поки зміни не злиті в main),
+   Settings → Domains & Routes → Custom domain: `storlyk.com`, `www.storlyk.com`, `team.lotsik.com`, `lotsik.com`, `www.lotsik.com`.
 
 Перевірки: `node --test tests/shop/shop.test.mjs`. Базу перевіряти на чистому Postgres, не на робочій:
 `psql -f tests/shop/auth_stub.sql -f supabase/migrations/20261222190000_shop_test.sql -f supabase/migrations/20261222200000_shop_replace_influencer.sql -f supabase/migrations/20261222210000_shop_sites.sql -f tests/shop/scenario.sql`.
