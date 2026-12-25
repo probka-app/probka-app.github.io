@@ -1,5 +1,6 @@
 // YuVi Studio (clean) — core: config, i18n, auth, PageSpec renderer, shell.
 // One renderer is used by the public site and by the owner's design editor.
+import { captchaToken } from "./captcha.js";
 export const BASE = new URL("../", import.meta.url).pathname;           // "/s/"
 export const CFG = {
   url: "https://zgkrtlpgozqjrmxbksld.supabase.co",
@@ -48,6 +49,9 @@ export function sb() {
   }).then(() => window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, detectSessionInUrl: true, flowType: "implicit" } }));
   return sbP;
 }
+const human = async () => { const k = await captchaToken(undefined, LANG); return k ? { captchaToken: k } : {}; };
+const tryLater = e => e.code === "captcha_failed" ? L("The \"not a robot\" check did not pass. Refresh the page and try again.", "Перевірка «ви не робот» не пройшла. Оновіть сторінку й спробуйте ще раз.")
+  : e.status === 429 ? L("Too many attempts. Try again a little later.", "Забагато спроб. Спробуйте трохи пізніше.") : e.message;
 export const auth = {
   user: null, owner: false,
   async refresh() {
@@ -58,7 +62,8 @@ export const auth = {
     return this;
   },
   async signIn(email, password) {
-    const c = await sb(); const { error } = await c.auth.signInWithPassword({ email, password });
+    const c = await sb(); const { error } = await c.auth.signInWithPassword({ email, password, options: await human() });
+    if (error?.code === "captcha_failed" || error?.status === 429) throw new Error(tryLater(error));
     if (error) throw new Error(L("Wrong email or password", "Невірна пошта або пароль"));
     return this.refresh();
   },
@@ -66,13 +71,13 @@ export const auth = {
   // D-01a: account functions that so far lived only in the old root page (registration, forgotten password, new password)
   back() { return location.origin + BASE + "account/"; },
   async signUp(email, password) {
-    const c = await sb(); const { data, error } = await c.auth.signUp({ email, password, options: { data: { phone: null }, emailRedirectTo: this.back() } });
-    if (error) throw new Error(/already/i.test(error.message) ? L("This email is already registered: sign in or reset the password", "Ця пошта вже зареєстрована: увійдіть або відновіть пароль") : error.message);
+    const c = await sb(); const { data, error } = await c.auth.signUp({ email, password, options: { data: { phone: null }, emailRedirectTo: this.back(), ...await human() } });
+    if (error) throw new Error(/already/i.test(error.message) ? L("This email is already registered: sign in or reset the password", "Ця пошта вже зареєстрована: увійдіть або відновіть пароль") : tryLater(error));
     await this.refresh(); return { confirm: !data.session };
   },
   async resetPassword(email) {
-    const c = await sb(); const { error } = await c.auth.resetPasswordForEmail(email, { redirectTo: this.back() });
-    if (error) throw new Error(error.message);
+    const c = await sb(); const { error } = await c.auth.resetPasswordForEmail(email, { redirectTo: this.back(), ...await human() });
+    if (error) throw new Error(tryLater(error));
   },
   async setPassword(password) {
     const c = await sb(); const { error } = await c.auth.updateUser({ password });
