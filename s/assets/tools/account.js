@@ -2,10 +2,9 @@
 // D-01b: read-only subscription, payments and saved files (no payment is started here).
 import { h, L, BASE, auth, fmtBytes } from "../core.js";
 
-const FIELD = "width:100%;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:10px 12px";
 const flag = k => { try { return sessionStorage.getItem(k); } catch { return null; } };
 const unflag = k => { try { sessionStorage.removeItem(k); } catch {} };
-const input = (type, autocomplete) => h("input", { type, autocomplete, required: true, style: FIELD });
+const input = (type, autocomplete) => h("input", { type, autocomplete, required: true, class: "field" });
 
 const money = k => (Number(k || 0) / 100).toFixed(2) + " ₴";
 const day = d => d ? new Date(d).toLocaleDateString(L("en-GB", "uk-UA")) : "—";
@@ -44,7 +43,7 @@ export async function mount(root) {
   const go = m => { mode = m; info = ""; draw(); };
   const form = (fields, label, run) => {
     const err = h("p", { class: "err", role: "alert" });
-    const b = h("button", { class: "btn primary", style: "margin-top:12px" }, label);
+    const b = h("button", { class: "btn primary" }, label);
     const f = h("form", { onsubmit: async e => {
       e.preventDefault(); err.textContent = ""; b.disabled = true;
       try { await run(err); } catch (x) { err.textContent = x.message; }
@@ -82,7 +81,7 @@ export async function mount(root) {
       showBilling(billingBox, paid ? 6 : 0).then(() => unflag("ys.paid")); showFiles(filesBox);
       put(note,
         h("p", {}, L("Signed in as ", "Ви увійшли як "), h("b", {}, auth.user.email || "—")),
-        auth.owner ? h("p", {}, h("a", { class: "btn primary", style: "display:inline-flex;align-items:center", href: BASE + "owner/" }, L("Open owner cabinet", "Відкрити кабінет власника"))) : null,
+        auth.owner ? h("p", {}, h("a", { class: "btn primary", href: BASE + "owner/" }, L("Open owner cabinet", "Відкрити кабінет власника"))) : null,
         paidNote,
         h("h3", {}, L("Subscription and payments", "Підписка й оплати")), billingBox,
         h("p", { class: "note" }, L("No payments are taken in this section. This only shows what is already recorded.",

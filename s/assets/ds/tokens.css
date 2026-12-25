@@ -1,0 +1,37 @@
+/* Copied unchanged from uvt-core design/yuvi-ds/v0.1/tokens.css @ a34730d (YuVi Design System v0.1, PROPOSAL). Do not edit here: change the DS, then copy. */
+/* YuVi Design System v0.1 - tokens (PROPOSAL; candidate palette from UVT-CTX-0009, not a permanent spec).
+   Original work for YuVi. Background is always black. Accents are semantic only, never decoration. */
+:root {
+  color-scheme: dark;
+  /* surfaces */
+  --yv-bg: #000000;
+  --yv-surface-1: #101010;
+  --yv-surface-2: #181818;
+  --yv-border: #292929;
+  /* text */
+  --yv-text: #ffffff;
+  --yv-text-2: #a3a3a3;      /* 8.3:1 on black (checked) */
+  --yv-text-3: #767676;      /* 4.6:1 on black (checked) - labels only, never body text */
+  /* semantic accents (always paired with a word or symbol, never colour alone) */
+  --yv-action: #60a5fa;      /* the one main action, links, focus */
+  --yv-success: #4ade80;
+  --yv-danger: #f87171;
+  --yv-on-action: #000000;
+  /* type: system fonts only (no third-party font files to license or ship) */
+  --yv-font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Ubuntu, sans-serif;
+  --yv-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --yv-fs-xs: 12px;
+  --yv-fs-s: 14px;
+  --yv-fs-m: 16px;
+  --yv-fs-l: 20px;
+  --yv-lh: 1.45;
+  /* space & shape */
+  --yv-s1: 4px; --yv-s2: 8px; --yv-s3: 12px; --yv-s4: 16px; --yv-s5: 24px; --yv-s6: 32px;
+  --yv-radius: 10px;
+  --yv-radius-s: 6px;
+  --yv-icon: 18px;           /* visible icon size (16-20) */
+  --yv-target: 44px;         /* minimum touch target */
+  --yv-focus: 0 0 0 2px var(--yv-bg), 0 0 0 4px var(--yv-action);
+  --yv-motion: 160ms;        /* UI transitions; disabled under prefers-reduced-motion */
+}
+@media (prefers-reduced-motion: reduce) { :root { --yv-motion: 0ms; } }
