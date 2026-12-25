@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<title>YuVi — приватний preview дизайну (синтетичні дані)</title>
+<link rel="stylesheet" href="/s/assets/app.css">
+<script type="module" src="./start.js"></script>
+</head>
+<body>
+<main class="yv-page yv-stack">
+  <h1 class="yv-title">Preview дизайну YuVi · D (рішення 08.12)</h1>
+  <p class="yv-sub">Усе тут синтетичне: немає Supabase, жодних зовнішніх запитів і записів. Справжній пароль не вводьте. Варіант D прийнято як основу інтеграції (08.12); злиття й production — окремо.</p>
+  <div class="yv-note">Типово показано <b>D</b>. Перемикач A · B · C · D внизу ліворуч лишився лише для порівняння.</div>
+  <h2 class="yv-label">1. Вибір 2/4, деталі, Simple/Pro, повернення, погодження</h2>
+  <a class="yv-btn yv-btn--primary yv-btn--block" data-go="choice.html">Відкрити вибір</a>
+  <h2 class="yv-label">2. Сайт: вхід, акаунт, кабінет і редактор</h2>
+  <div class="yv-row"><button class="yv-btn yv-grow" data-as="user">Як користувач</button><button class="yv-btn yv-grow" data-as="owner">Як власник (редактор)</button></div>
+  <p class="yv-sub">Редактор: «Редагувати» → торкніться елемента → перетягніть кругляш (рух) або кутовий (розмір), ↶ скасувати, «Застосувати до: цей / ця сторінка / усі сторінки», колір «Інший» → «Затвердити версію» покаже перевірку дизайну. Зміни «на всіх сторінках» лишаються глобальною чернеткою, доки її не затверджено; її можна скасувати.</p>
+  <h2 class="yv-label">3. Усі спільні компоненти</h2>
+  <a class="yv-btn yv-btn--block" data-go="components.html">Відкрити компоненти</a>
+  <h2 class="yv-label">4. Мікропродукт на тих самих компонентах</h2>
+  <a class="yv-btn yv-btn--block" href="mp/price-guard/">Price Guard · тестова копія (варіант D)</a>
+  <p class="yv-sub">Копія з PR #33: рушій, логіка й стилі продукту не змінені, додано лише файли DS і адаптер. Дані — лише демо-прайси на цьому пристрої.</p>
+  <details class="yv-more"><summary>Компактність і простір (CTX-0030)</summary>
+    <table class="yv-table"><tr><th></th><th>A / B</th><th>C / D</th><th>CTX-0030</th></tr>
+      <tr><th>Зовнішній відступ</th><td>20–24 px</td><td>20–24 px</td><td>20–24</td></tr>
+      <tr><th>Між картками</th><td>8 px</td><td>12 px</td><td>12–16</td></tr>
+      <tr><th>Заокруглення</th><td>10 px</td><td>18 px</td><td>18–24</td></tr>
+      <tr><th>Поверхні</th><td>#101010 / #181818</td><td>#141414 / #1f1f1f</td><td>—</td></tr></table>
+    <p class="yv-sub">Виміряні розміри карток вибору для кожного варіанта — у тестовому журналі (measure_choice.json).</p></details>
+  <h2 class="yv-label">5. Рішення власника (INTEGRATION-001)</h2>
+  <a class="yv-btn yv-btn--block" href="reference.html">Рішення 08.12: основна кнопка, поля, попередження</a>
+  <p class="yv-code" id="build"></p>
+</main>
+</body>
+</html>

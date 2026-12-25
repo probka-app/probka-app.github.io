@@ -1,0 +1,30 @@
+/* R2 reuse proof (test copy only): Price Guard (PR #33, MP-001) dressed in the shared YuVi DS tokens and component rules.
+   Loaded after the product's own style.css, which stays byte-identical; engine.js and app.js are not touched either.
+   Only colours, radii and target sizes are mapped to DS roles; the product keeps its own layout. */
+:root {
+  --bg: var(--yv-bg); --card: var(--yv-surface-1); --line: var(--yv-border); --text: var(--yv-text); --muted: var(--yv-text-2);
+  --accent: var(--yv-primary-bg); --info: var(--yv-action);
+  --up: var(--yv-danger); --down: var(--yv-success); --bad: var(--yv-danger);
+  --warn: var(--yv-warning); /* owner 2026-12-08: warnings neutral (white text + mark), no new colour */
+}
+body { font-family: var(--yv-font); }
+.wrap { padding-left: var(--yv-page-pad); padding-right: var(--yv-page-pad); }
+.card { border-radius: calc(var(--yv-radius) + 6px); padding: var(--yv-card-pad); }
+.slot, .item, .banner, textarea, select, input[type=number] { border-radius: var(--yv-radius); }
+.item { background: var(--yv-surface-2); }
+.file span { background: var(--yv-surface-2); border-color: var(--yv-control-line); border-radius: var(--yv-radius); min-height: var(--yv-target); }
+textarea, select, input[type=number] { background: var(--yv-surface-1); border-color: var(--yv-control-line); }
+textarea::placeholder { color: var(--yv-text-2); opacity: 1; }
+button.primary { background: var(--yv-primary-bg); color: var(--yv-primary-fg); border-radius: var(--yv-pill); min-height: var(--yv-main-h);
+  font-size: var(--yv-main-fs); width: 100%; } /* owner 2026-12-08: main action white, full width, 48 px, 16 px, pill */
+button.primary:hover:not(:disabled) { background: var(--yv-primary-hover); }
+button.ghost { border-color: var(--yv-border); border-radius: var(--yv-radius); min-height: var(--yv-target); background: var(--yv-surface-2); }
+button.link { color: var(--yv-action); min-height: var(--yv-target); }
+.num { background: var(--yv-surface-2); color: var(--yv-text); border: 1px solid var(--yv-border); }
+.chip { background: var(--yv-surface-1); min-height: var(--yv-target); }
+.chip[aria-pressed=true] { background: var(--yv-text); color: var(--yv-bg); border-color: var(--yv-text); }
+.banner.warn { color: var(--yv-text); background: var(--yv-surface-2); border-color: var(--yv-text-2); }
+.issues li::before, .item .note::before, .status.warn::before, .banner.warn::before { content: "! "; font-weight: 700; }
+:focus-visible { outline: none !important; box-shadow: var(--yv-focus); }
+label.check input { accent-color: var(--yv-action); }
+.badge { color: var(--yv-text-2); }
